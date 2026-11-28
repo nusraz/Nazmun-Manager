@@ -208,7 +208,7 @@ fun EntryScreen(
                             )
 
                             // Live projected balance preview!
-                            val parsedAmt = txAmount.toDoubleOrNull()
+                            val parsedAmt = txAmount.toDoubleOrNull()?.takeIf { it.isFinite() }
                             if (selectedSummary != null && parsedAmt != null && parsedAmt > 0) {
                                 val projected = if (txType == TransactionType.INCOME) {
                                     selectedSummary.currentBalance + parsedAmt
@@ -280,7 +280,8 @@ fun EntryScreen(
                                     val amt = txAmount.toDoubleOrNull()
                                     val bank = selectedSummary?.bank
                                     when {
-                                        amt == null || amt <= 0 -> txError = "Enter a valid amount greater than 0."
+                                        amt == null || !amt.isFinite() || amt <= 0.0 -> txError = "Enter a valid amount greater than 0."
+                                        amt > 1_000_000_000.0 -> txError = "Amount cannot exceed 1,000,000,000."
                                         bank == null -> txError = "Please add and select a bank/wallet first."
                                         else -> onSaveTransaction(txType, amt, txCategory, bank, txNote, txEpochDay) {
                                             txAmount = ""
@@ -472,7 +473,7 @@ fun EntryScreen(
                                 onAddNewBank = { showAddBankDialog = true }
                             )
 
-                            val parsedBajar = bajarAmount.toDoubleOrNull()
+                            val parsedBajar = bajarAmount.toDoubleOrNull()?.takeIf { it.isFinite() }
                             if (selectedSummary != null && parsedBajar != null && parsedBajar > 0) {
                                 Surface(
                                     color = BajarAmber.copy(alpha = 0.1f),
@@ -507,7 +508,8 @@ fun EntryScreen(
                                     val bank = selectedSummary?.bank
                                     when {
                                         bajarTitle.trim().isEmpty() -> bajarError = "Enter what you bought in bajar."
-                                        amt == null || amt <= 0 -> bajarError = "Enter a valid amount greater than 0."
+                                        amt == null || !amt.isFinite() || amt <= 0.0 -> bajarError = "Enter a valid amount greater than 0."
+                                        amt > 1_000_000_000.0 -> bajarError = "Amount cannot exceed 1,000,000,000."
                                         bank == null -> bajarError = "Please add and select a bank/wallet first."
                                         else -> onSaveBajar(bajarTitle.trim(), amt, bank, bajarQty, bajarEpochDay) {
                                             bajarTitle = ""

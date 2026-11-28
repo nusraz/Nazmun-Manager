@@ -64,6 +64,7 @@ class LedgerRepository(
                 compareByDescending<FinanceTransaction> { it.dateEpochDay }
                     .thenByDescending { it.createdAt?.seconds ?: 0L }
                     .thenByDescending { it.createdAt?.nanoseconds ?: 0 }
+                    .thenByDescending { it.id }
             )
         }
     )
@@ -79,6 +80,7 @@ class LedgerRepository(
                 compareByDescending<MealLog> { it.dateEpochDay }
                     .thenByDescending { it.createdAt?.seconds ?: 0L }
                     .thenByDescending { it.createdAt?.nanoseconds ?: 0 }
+                    .thenByDescending { it.id }
             )
         }
     )
@@ -94,6 +96,7 @@ class LedgerRepository(
                 compareByDescending<BajarLog> { it.dateEpochDay }
                     .thenByDescending { it.createdAt?.seconds ?: 0L }
                     .thenByDescending { it.createdAt?.nanoseconds ?: 0 }
+                    .thenByDescending { it.id }
             )
         }
     )
@@ -580,7 +583,7 @@ class LedgerRepository(
             }
 
             transactions.forEach { tx ->
-                if (tx.amount <= 0.0) return@forEach
+                if (!tx.amount.isFinite() || tx.amount <= 0.0 || tx.amount > 1_000_000_000.0) return@forEach
                 val safeId = sanitizeDocId(tx.id)
                 val ref = if (safeId != null) {
                     userDoc(uid).collection("transactions").document(safeId)
@@ -588,6 +591,7 @@ class LedgerRepository(
                     userDoc(uid).collection("transactions").document()
                 }
                 docPath = ref.path
+                val safeDay = tx.dateEpochDay.coerceIn(0L, 100_000L)
                 val payload = mutableMapOf<String, Any>(
                     "userId" to uid,
                     "type" to TransactionType.fromRaw(tx.type).name,
@@ -595,9 +599,9 @@ class LedgerRepository(
                     "category" to tx.category.trim().ifEmpty { "General" }.take(50),
                     "bankId" to tx.bankId.ifBlank { "restored_bank" }.take(128),
                     "bankName" to tx.bankName.trim().ifEmpty { "Account" }.take(60),
-                    "dateEpochDay" to tx.dateEpochDay.coerceIn(0L, 100_000L),
-                    "yearMonth" to DateUtils.epochDayToYearMonth(tx.dateEpochDay),
-                    "year" to DateUtils.epochDayToYear(tx.dateEpochDay),
+                    "dateEpochDay" to safeDay,
+                    "yearMonth" to DateUtils.epochDayToYearMonth(safeDay),
+                    "year" to DateUtils.epochDayToYear(safeDay),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -607,7 +611,10 @@ class LedgerRepository(
             }
 
             meals.forEach { meal ->
-                val total = meal.breakfastCount + meal.lunchCount + meal.dinnerCount
+                val bCount = if (meal.breakfastCount.isFinite()) meal.breakfastCount.coerceIn(0.0, 50.0) else 0.0
+                val lCount = if (meal.lunchCount.isFinite()) meal.lunchCount.coerceIn(0.0, 50.0) else 0.0
+                val dCount = if (meal.dinnerCount.isFinite()) meal.dinnerCount.coerceIn(0.0, 50.0) else 0.0
+                val total = bCount + lCount + dCount
                 if (total <= 0.0) return@forEach
                 val safeId = sanitizeDocId(meal.id)
                 val ref = if (safeId != null) {
@@ -616,14 +623,15 @@ class LedgerRepository(
                     userDoc(uid).collection("meals").document()
                 }
                 docPath = ref.path
+                val safeDay = meal.dateEpochDay.coerceIn(0L, 100_000L)
                 val payload = mutableMapOf<String, Any>(
                     "userId" to uid,
-                    "dateEpochDay" to meal.dateEpochDay.coerceIn(0L, 100_000L),
-                    "yearMonth" to DateUtils.epochDayToYearMonth(meal.dateEpochDay),
-                    "year" to DateUtils.epochDayToYear(meal.dateEpochDay),
-                    "breakfastCount" to meal.breakfastCount.coerceIn(0.0, 50.0),
-                    "lunchCount" to meal.lunchCount.coerceIn(0.0, 50.0),
-                    "dinnerCount" to meal.dinnerCount.coerceIn(0.0, 50.0),
+                    "dateEpochDay" to safeDay,
+                    "yearMonth" to DateUtils.epochDayToYearMonth(safeDay),
+                    "year" to DateUtils.epochDayToYear(safeDay),
+                    "breakfastCount" to bCount,
+                    "lunchCount" to lCount,
+                    "dinnerCount" to dCount,
                     "totalMeals" to total.coerceIn(0.1, 150.0),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
@@ -634,7 +642,7 @@ class LedgerRepository(
             }
 
             bajar.forEach { b ->
-                if (b.amount <= 0.0) return@forEach
+                if (!b.amount.isFinite() || b.amount <= 0.0 || b.amount > 1_000_000_000.0) return@forEach
                 val safeId = sanitizeDocId(b.id)
                 val ref = if (safeId != null) {
                     userDoc(uid).collection("bajar").document(safeId)
@@ -642,15 +650,16 @@ class LedgerRepository(
                     userDoc(uid).collection("bajar").document()
                 }
                 docPath = ref.path
+                val safeDay = b.dateEpochDay.coerceIn(0L, 100_000L)
                 val payload = mutableMapOf<String, Any>(
                     "userId" to uid,
                     "itemTitle" to b.itemTitle.trim().ifEmpty { "Bajar" }.take(100),
                     "amount" to b.amount,
                     "bankId" to b.bankId.ifBlank { "restored_bank" }.take(128),
                     "bankName" to b.bankName.trim().ifEmpty { "Account" }.take(60),
-                    "dateEpochDay" to b.dateEpochDay.coerceIn(0L, 100_000L),
-                    "yearMonth" to DateUtils.epochDayToYearMonth(b.dateEpochDay),
-                    "year" to DateUtils.epochDayToYear(b.dateEpochDay),
+                    "dateEpochDay" to safeDay,
+                    "yearMonth" to DateUtils.epochDayToYearMonth(safeDay),
+                    "year" to DateUtils.epochDayToYear(safeDay),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )

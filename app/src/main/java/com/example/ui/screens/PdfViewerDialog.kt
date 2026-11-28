@@ -94,27 +94,28 @@ fun PdfPreviewScreen(
     var loadError by remember(pdfFile) { mutableStateOf<String?>(null) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     val pageBitmaps = remember(pdfFile) { mutableStateMapOf<Int, ImageBitmap>() }
-    val rawBitmaps = remember(pdfFile) { mutableListOf<Bitmap>() }
 
     var descriptor by remember(pdfFile) { mutableStateOf<ParcelFileDescriptor?>(null) }
     var renderer by remember(pdfFile) { mutableStateOf<PdfRenderer?>(null) }
     val renderMutex = remember(pdfFile) { Mutex() }
+    var isDisposed by remember(pdfFile) { mutableStateOf(false) }
 
     DisposableEffect(pdfFile) {
         onDispose {
-            try {
-                renderer?.close()
-            } catch (_: Exception) {
-            }
-            try {
-                descriptor?.close()
-            } catch (_: Exception) {
-            }
-            rawBitmaps.forEach { bmp ->
-                if (!bmp.isRecycled) bmp.recycle()
-            }
-            rawBitmaps.clear()
+            isDisposed = true
+            val currentRenderer = renderer
+            val currentDescriptor = descriptor
+            renderer = null
+            descriptor = null
             pageBitmaps.clear()
+            try {
+                currentRenderer?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                currentDescriptor?.close()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -123,29 +124,39 @@ fun PdfPreviewScreen(
             runCatching {
                 val pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
                 val pdfRenderer = PdfRenderer(pfd)
-                descriptor = pfd
-                renderer = pdfRenderer
                 val total = pdfRenderer.pageCount
                 withContext(Dispatchers.Main) {
+                    if (isDisposed) {
+                        runCatching { pdfRenderer.close() }
+                        runCatching { pfd.close() }
+                        return@withContext
+                    }
+                    descriptor = pfd
+                    renderer = pdfRenderer
                     pageCount = total
                 }
+                if (isDisposed) return@withContext
 
                 val eagerLimit = minOf(total, 14)
                 for (idx in 0 until eagerLimit) {
-                    if (pageBitmaps.containsKey(idx)) continue
+                    if (isDisposed || pageBitmaps.containsKey(idx)) continue
                     val bmp = renderMutex.withLock {
-                        renderPageBitmap(pdfRenderer, idx, targetWidth = 1080)
+                        if (isDisposed) null
+                        else renderPageBitmap(pdfRenderer, idx, targetWidth = 1080)
                     }
-                    if (bmp != null) {
+                    if (bmp != null && !isDisposed) {
                         withContext(Dispatchers.Main) {
-                            rawBitmaps.add(bmp)
-                            pageBitmaps[idx] = bmp.asImageBitmap()
+                            if (!isDisposed) {
+                                pageBitmaps[idx] = bmp.asImageBitmap()
+                            }
                         }
                     }
                 }
             }.onFailure { err ->
-                withContext(Dispatchers.Main) {
-                    loadError = err.localizedMessage ?: "Unable to preview PDF file"
+                if (!isDisposed) {
+                    withContext(Dispatchers.Main) {
+                        loadError = err.localizedMessage ?: "Unable to preview PDF file"
+                    }
                 }
             }
         }
@@ -377,16 +388,17 @@ fun PdfPreviewScreen(
                                 ) { pageIndex ->
                                     LaunchedEffect(pageIndex, renderer) {
                                         val pdfRenderer = renderer ?: return@LaunchedEffect
-                                        if (!pageBitmaps.containsKey(pageIndex)) {
+                                        if (!isDisposed && !pageBitmaps.containsKey(pageIndex)) {
                                             withContext(Dispatchers.IO) {
                                                 val bmp = renderMutex.withLock {
-                                                    if (pageBitmaps.containsKey(pageIndex)) null
+                                                    if (isDisposed || pageBitmaps.containsKey(pageIndex)) null
                                                     else renderPageBitmap(pdfRenderer, pageIndex, targetWidth = 1080)
                                                 }
-                                                if (bmp != null) {
+                                                if (bmp != null && !isDisposed) {
                                                     withContext(Dispatchers.Main) {
-                                                        rawBitmaps.add(bmp)
-                                                        pageBitmaps[pageIndex] = bmp.asImageBitmap()
+                                                        if (!isDisposed) {
+                                                            pageBitmaps[pageIndex] = bmp.asImageBitmap()
+                                                        }
                                                     }
                                                 }
                                             }
@@ -451,16 +463,20 @@ private fun renderPageBitmap(
     pageIndex: Int,
     targetWidth: Int,
 ): Bitmap? {
-    if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) return null
-    val page = pdfRenderer.openPage(pageIndex)
     return try {
-        val ratio = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
-        val targetHeight = (targetWidth * ratio).roundToInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(android.graphics.Color.WHITE)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        bitmap
-    } finally {
-        page.close()
+        if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) return null
+        val page = pdfRenderer.openPage(pageIndex)
+        try {
+            val ratio = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
+            val targetHeight = (targetWidth * ratio).roundToInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap
+        } finally {
+            page.close()
+        }
+    } catch (_: IllegalStateException) {
+        null
     }
 }

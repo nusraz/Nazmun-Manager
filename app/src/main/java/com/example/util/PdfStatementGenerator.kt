@@ -139,30 +139,31 @@ object PdfStatementGenerator {
         ctx.drawHeaderBanner()
         ctx.drawSummaryGrid()
 
+        var nextSection = 1
         when (statement.categoryFilter) {
             ReportCategoryFilter.ALL -> {
                 if (statement.bankSummaries.isNotEmpty()) {
-                    ctx.drawBankBalancesSection()
+                    ctx.drawBankBalancesSection(nextSection++)
                 }
-                ctx.drawStatementLedgerSection()
+                ctx.drawStatementLedgerSection(nextSection++)
                 if (statement.categoryTotals.isNotEmpty()) {
-                    ctx.drawCategoryBreakdownSection()
+                    ctx.drawCategoryBreakdownSection(nextSection++)
                 }
                 if (statement.meals.isNotEmpty()) {
-                    ctx.drawMealStatementSection()
+                    ctx.drawMealStatementSection(sectionIndex = nextSection++)
                 }
             }
             ReportCategoryFilter.ENTRIES -> {
                 if (statement.bankSummaries.isNotEmpty()) {
-                    ctx.drawBankBalancesSection()
+                    ctx.drawBankBalancesSection(nextSection++)
                 }
-                ctx.drawStatementLedgerSection()
+                ctx.drawStatementLedgerSection(nextSection++)
                 if (statement.categoryTotals.isNotEmpty()) {
-                    ctx.drawCategoryBreakdownSection()
+                    ctx.drawCategoryBreakdownSection(nextSection++)
                 }
             }
             ReportCategoryFilter.MEALS -> {
-                ctx.drawMealStatementSection(forceShowEmpty = true, sectionIndexOverride = 1)
+                ctx.drawMealStatementSection(forceShowEmpty = true, sectionIndex = nextSection++)
             }
         }
 
@@ -285,7 +286,11 @@ object PdfStatementGenerator {
 
             mutedPaint.textAlign = Paint.Align.RIGHT
             c.drawText(
-                "Account Statement • ${statement.periodMode.statementLabel}: ${statement.periodTitle}",
+                fitText(
+                    "${statement.categoryFilter.statementTitle} • ${statement.periodMode.statementLabel}: ${statement.periodTitle}",
+                    mutedPaint,
+                    CONTENT_WIDTH - 140f
+                ),
                 PAGE_WIDTH - MARGIN_X,
                 46f,
                 mutedPaint
@@ -335,7 +340,12 @@ object PdfStatementGenerator {
                 }
                 val rightX = PAGE_WIDTH - MARGIN_X - 16f
                 c.drawText(statement.categoryFilter.statementTitle.uppercase(), rightX, y + 26f, rightTitle)
-                c.drawText("${statement.periodMode.statementLabel}: ${statement.periodTitle}", rightX, y + 42f, rightMeta)
+                c.drawText(
+                    fitText("${statement.periodMode.statementLabel}: ${statement.periodTitle}", rightMeta, 220f),
+                    rightX,
+                    y + 42f,
+                    rightMeta
+                )
                 c.drawText("Generated: $generatedAt", rightX, y + 56f, rightMeta)
                 c.drawText("Currency: BDT (Tk)", rightX, y + 69f, rightMeta)
             }
@@ -438,8 +448,8 @@ object PdfStatementGenerator {
             c.drawText(fitText(value, valPaint, colW - 18f), left, rowTop + 36f, valPaint)
         }
 
-        fun drawBankBalancesSection() {
-            drawSectionHeading("1. BANK & WALLET BALANCES SNAPSHOT")
+        fun drawBankBalancesSection(sectionIndex: Int = 1) {
+            drawSectionHeading("$sectionIndex. BANK & WALLET BALANCES SNAPSHOT")
             val cols = floatArrayOf(155f, 78f, 72f, 72f, 72f, CONTENT_WIDTH - 449f)
             val drawHeader = {
                 drawTableHeader(
@@ -496,8 +506,8 @@ object PdfStatementGenerator {
             y += 14f
         }
 
-        fun drawStatementLedgerSection() {
-            drawSectionHeading("2. ACCOUNT STATEMENT LEDGER (INCOME, KHOROCH & BAJAR)")
+        fun drawStatementLedgerSection(sectionIndex: Int = 2) {
+            drawSectionHeading("$sectionIndex. ACCOUNT STATEMENT LEDGER (INCOME, KHOROCH & BAJAR)")
             // Width sum = CONTENT_WIDTH (~527)
             val cols = floatArrayOf(68f, 179f, 72f, 66f, 66f, CONTENT_WIDTH - 451f)
             val drawHeader = {
@@ -642,8 +652,8 @@ object PdfStatementGenerator {
             y += 14f
         }
 
-        fun drawCategoryBreakdownSection() {
-            drawSectionHeading("3. OUTFLOW BREAKDOWN BY CATEGORY")
+        fun drawCategoryBreakdownSection(sectionIndex: Int = 3) {
+            drawSectionHeading("$sectionIndex. OUTFLOW BREAKDOWN BY CATEGORY")
             val cols = floatArrayOf(270f, 120f, CONTENT_WIDTH - 390f)
             val drawHeader = {
                 drawTableHeader(
@@ -674,10 +684,9 @@ object PdfStatementGenerator {
 
         fun drawMealStatementSection(
             forceShowEmpty: Boolean = false,
-            sectionIndexOverride: Int? = null,
+            sectionIndex: Int = 4,
         ) {
-            val sectionNum = sectionIndexOverride ?: if (statement.categoryTotals.isNotEmpty()) 4 else 3
-            drawSectionHeading("$sectionNum. MEAL COUNT HISHAB STATEMENT")
+            drawSectionHeading("$sectionIndex. MEAL COUNT HISHAB STATEMENT")
             val cols = floatArrayOf(80f, 64f, 64f, 64f, 75f, CONTENT_WIDTH - 347f)
             val drawHeader = {
                 drawTableHeader(

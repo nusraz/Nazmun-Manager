@@ -455,7 +455,8 @@ fun AddEditBankDialog(
                     val bal = balanceText.toDoubleOrNull()
                     when {
                         cleanName.isEmpty() -> errorText = "Enter a bank or wallet name."
-                        bal == null || bal < 0.0 -> errorText = "Enter a valid balance (0 or higher)."
+                        bal == null || !bal.isFinite() || bal < 0.0 -> errorText = "Enter a valid balance (0 or higher)."
+                        bal > 1_000_000_000.0 -> errorText = "Opening balance cannot exceed 1,000,000,000."
                         else -> onSave(cleanName, selectedType, bal, selectedColor)
                     }
                 },

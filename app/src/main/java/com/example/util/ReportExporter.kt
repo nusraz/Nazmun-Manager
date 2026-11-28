@@ -1,7 +1,9 @@
 package com.example.util
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.model.BajarLog
 import com.example.model.BankSummary
@@ -58,7 +60,11 @@ object ReportExporter {
             putExtra(Intent.EXTRA_SUBJECT, "Nazmun Manager Report - $title")
             putExtra(Intent.EXTRA_TEXT, content)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Report"))
+        try {
+            context.startActivity(Intent.createChooser(intent, "Share Report"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No app available to share report.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun exportCsvAndShare(
@@ -141,7 +147,11 @@ object ReportExporter {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Export CSV for Google Sheets"))
+        try {
+            context.startActivity(Intent.createChooser(shareIntent, "Export CSV for Google Sheets"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No app available to export CSV.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun escapeCsv(raw: String): String {

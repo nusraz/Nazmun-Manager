@@ -580,7 +580,8 @@ private fun EditTransactionDialog(
                     val bank = bankSummaries.firstOrNull { it.bank.id == selectedBankId }?.bank
                         ?: bankSummaries.firstOrNull()?.bank
                     when {
-                        amt == null || amt <= 0 -> err = "Enter a valid positive amount."
+                        amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
+                        amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
                         category.trim().isEmpty() -> err = "Enter a category."
                         bank == null -> err = "Select a bank/wallet."
                         else -> onSave(type, amt, category.trim(), bank, note, epochDay)
@@ -713,7 +714,8 @@ private fun EditBajarDialog(
                         ?: bankSummaries.firstOrNull()?.bank
                     when {
                         title.trim().isEmpty() -> err = "Enter bajar item title."
-                        amt == null || amt <= 0 -> err = "Enter a valid positive amount."
+                        amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
+                        amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
                         bank == null -> err = "Select a bank/wallet."
                         else -> onSave(title.trim(), amt, bank, qty, epochDay)
                     }
