@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "BankAccount": {
+      "title": "BankAccount",
+      "description": "User bank, mobile wallet (MFS), cash wallet, or card account with opening balance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Display name of the bank or wallet" },
+        "accountType": {
+          "type": "string",
+          "enum": ["BANK", "MFS", "CASH", "CARD"],
+          "description": "Type of account"
+        },
+        "openingBalance": { "type": "number", "description": "Initial account balance" },
+        "accentColorKey": {
+          "type": "string",
+          "enum": ["EMERALD", "INDIGO", "AMBER", "TEAL", "CRIMSON", "SLATE"],
+          "description": "UI accent palette key"
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "name", "accountType", "openingBalance", "accentColorKey", "createdAt", "updatedAt"]
+    },
+    "FinanceTransaction": {
+      "title": "FinanceTransaction",
+      "description": "Daily income or expense entry linked to a bank account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"], "description": "Entry type" },
+        "amount": { "type": "number", "description": "Positive monetary amount" },
+        "category": { "type": "string", "description": "Transaction category label" },
+        "bankId": { "type": "string", "description": "Associated bank document ID" },
+        "bankName": { "type": "string", "description": "Bank display name snapshot" },
+        "note": { "type": "string", "description": "Optional note or description" },
+        "dateEpochDay": { "type": "integer", "description": "Calendar day index (days since 1970-01-01)" },
+        "yearMonth": { "type": "string", "description": "YYYY-MM month key" },
+        "year": { "type": "integer", "description": "Four-digit year" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "type", "amount", "category", "bankId", "bankName", "dateEpochDay", "yearMonth", "year", "createdAt", "updatedAt"]
+    },
+    "MealLog": {
+      "title": "MealLog",
+      "description": "Daily meal count entry tracking breakfast, lunch, and dinner counts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "dateEpochDay": { "type": "integer", "description": "Calendar day index" },
+        "yearMonth": { "type": "string", "description": "YYYY-MM month key" },
+        "year": { "type": "integer", "description": "Four-digit year" },
+        "breakfastCount": { "type": "number", "description": "Breakfast meal count" },
+        "lunchCount": { "type": "number", "description": "Lunch meal count" },
+        "dinnerCount": { "type": "number", "description": "Dinner meal count" },
+        "totalMeals": { "type": "number", "description": "Sum of breakfast, lunch, and dinner meals" },
+        "note": { "type": "string", "description": "Optional note for the day" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "dateEpochDay", "yearMonth", "year", "breakfastCount", "lunchCount", "dinnerCount", "totalMeals", "createdAt", "updatedAt"]
+    },
+    "BajarLog": {
+      "title": "BajarLog",
+      "description": "Grocery/market (bajar) expense entry linked to a bank account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "itemTitle": { "type": "string", "description": "Bajar item summary" },
+        "amount": { "type": "number", "description": "Positive bajar cost" },
+        "bankId": { "type": "string", "description": "Associated bank document ID" },
+        "bankName": { "type": "string", "description": "Bank display name snapshot" },
+        "quantityNote": { "type": "string", "description": "Optional quantity or item details" },
+        "dateEpochDay": { "type": "integer", "description": "Calendar day index" },
+        "yearMonth": { "type": "string", "description": "YYYY-MM month key" },
+        "year": { "type": "integer", "description": "Four-digit year" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "itemTitle", "amount", "bankId", "bankName", "dateEpochDay", "yearMonth", "year", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/banks/{bankId}": {
+      "schema": { "$ref": "#/entities/BankAccount" },
+      "description": "User's multi-bank and wallet accounts"
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/FinanceTransaction" },
+      "description": "User's daily income and expense entries"
+    },
+    "/users/{userId}/meals/{mealId}": {
+      "schema": { "$ref": "#/entities/MealLog" },
+      "description": "User's daily meal counts"
+    },
+    "/users/{userId}/bajar/{bajarId}": {
+      "schema": { "$ref": "#/entities/BajarLog" },
+      "description": "User's bajar (grocery/market) expenses"
+    }
+  }
+}

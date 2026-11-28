@@ -1,0 +1,158 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidNumber(val) {
+      return (val is int || val is float);
+    }
+
+    function isValidYearMonth(ym) {
+      return ym is string && ym.size() == 7 && ym.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidBankAccount(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.accountType in ['BANK', 'MFS', 'CASH', 'CARD'] &&
+             isValidNumber(data.openingBalance) && data.openingBalance >= 0 && data.openingBalance <= 1000000000 &&
+             data.accentColorKey in ['EMERALD', 'INDIGO', 'AMBER', 'TEAL', 'CRIMSON', 'SLATE'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFinanceTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.type in ['INCOME', 'EXPENSE'] &&
+             isValidNumber(data.amount) && data.amount > 0 && data.amount <= 1000000000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+             data.bankId is string && data.bankId.size() >= 1 && data.bankId.size() <= 128 &&
+             data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 60 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+             data.dateEpochDay is int && data.dateEpochDay >= 0 && data.dateEpochDay <= 100000 &&
+             isValidYearMonth(data.yearMonth) &&
+             data.year is int && data.year >= 1970 && data.year <= 2200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMealLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.dateEpochDay is int && data.dateEpochDay >= 0 && data.dateEpochDay <= 100000 &&
+             isValidYearMonth(data.yearMonth) &&
+             data.year is int && data.year >= 1970 && data.year <= 2200 &&
+             isValidNumber(data.breakfastCount) && data.breakfastCount >= 0 && data.breakfastCount <= 50 &&
+             isValidNumber(data.lunchCount) && data.lunchCount >= 0 && data.lunchCount <= 50 &&
+             isValidNumber(data.dinnerCount) && data.dinnerCount >= 0 && data.dinnerCount <= 50 &&
+             isValidNumber(data.totalMeals) && data.totalMeals > 0 && data.totalMeals <= 150 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBajarLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 100 &&
+             isValidNumber(data.amount) && data.amount > 0 && data.amount <= 1000000000 &&
+             data.bankId is string && data.bankId.size() >= 1 && data.bankId.size() <= 128 &&
+             data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 60 &&
+             (!('quantityNote' in data) || (data.quantityNote is string && data.quantityNote.size() <= 80)) &&
+             data.dateEpochDay is int && data.dateEpochDay >= 0 && data.dateEpochDay <= 100000 &&
+             isValidYearMonth(data.yearMonth) &&
+             data.year is int && data.year >= 1970 && data.year <= 2200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/banks/{bankId} {
+      allow get: if isOwner(userId) && isValidId(bankId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(bankId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'accountType', 'openingBalance', 'accentColorKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'accountType', 'openingBalance', 'accentColorKey', 'createdAt', 'updatedAt']) &&
+                       isValidBankAccount(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(bankId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidBankAccount(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'accountType', 'openingBalance', 'accentColorKey', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(bankId);
+    }
+
+    match /users/{userId}/transactions/{transactionId} {
+      allow get: if isOwner(userId) && isValidId(transactionId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(transactionId) &&
+                       incoming().keys().hasAll(['userId', 'type', 'amount', 'category', 'bankId', 'bankName', 'dateEpochDay', 'yearMonth', 'year', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'type', 'amount', 'category', 'bankId', 'bankName', 'note', 'dateEpochDay', 'yearMonth', 'year', 'createdAt', 'updatedAt']) &&
+                       isValidFinanceTransaction(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(transactionId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidFinanceTransaction(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'category', 'bankId', 'bankName', 'note', 'dateEpochDay', 'yearMonth', 'year', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(transactionId);
+    }
+
+    match /users/{userId}/meals/{mealId} {
+      allow get: if isOwner(userId) && isValidId(mealId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(mealId) &&
+                       incoming().keys().hasAll(['userId', 'dateEpochDay', 'yearMonth', 'year', 'breakfastCount', 'lunchCount', 'dinnerCount', 'totalMeals', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'dateEpochDay', 'yearMonth', 'year', 'breakfastCount', 'lunchCount', 'dinnerCount', 'totalMeals', 'note', 'createdAt', 'updatedAt']) &&
+                       isValidMealLog(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(mealId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidMealLog(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['dateEpochDay', 'yearMonth', 'year', 'breakfastCount', 'lunchCount', 'dinnerCount', 'totalMeals', 'note', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(mealId);
+    }
+
+    match /users/{userId}/bajar/{bajarId} {
+      allow get: if isOwner(userId) && isValidId(bajarId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(bajarId) &&
+                       incoming().keys().hasAll(['userId', 'itemTitle', 'amount', 'bankId', 'bankName', 'dateEpochDay', 'yearMonth', 'year', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'itemTitle', 'amount', 'bankId', 'bankName', 'quantityNote', 'dateEpochDay', 'yearMonth', 'year', 'createdAt', 'updatedAt']) &&
+                       isValidBajarLog(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(bajarId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidBajarLog(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['itemTitle', 'amount', 'bankId', 'bankName', 'quantityNote', 'dateEpochDay', 'yearMonth', 'year', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(bajarId);
+    }
+  }
+}

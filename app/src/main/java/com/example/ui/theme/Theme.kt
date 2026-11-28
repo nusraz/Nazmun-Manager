@@ -1,0 +1,86 @@
+package com.example.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+private val LightColorScheme = lightColorScheme(
+    primary = EmeraldPrimary,
+    onPrimary = Color.White,
+    primaryContainer = EmeraldLight,
+    onPrimaryContainer = EmeraldOnLight,
+    secondary = SaffronSecondary,
+    onSecondary = Color.White,
+    secondaryContainer = SaffronSoft,
+    onSecondaryContainer = SaffronOnSoft,
+    tertiary = SlateIndigoTertiary,
+    onTertiary = Color.White,
+    tertiaryContainer = SlateIndigoSoft,
+    onTertiaryContainer = SlateIndigoOnSoft,
+    background = WarmCreamBg,
+    onBackground = TextInk,
+    surface = CardWhite,
+    onSurface = TextInk,
+    surfaceVariant = SoftStoneVariant,
+    onSurfaceVariant = TextMuted,
+    outline = OutlineStone,
+    outlineVariant = Color(0xFFE7E4DA),
+    error = ExpenseCoral,
+    onError = Color.White,
+    errorContainer = ExpenseCoralBg,
+    onErrorContainer = Color(0xFF6B1A18)
+)
+
+private val DarkColorScheme = darkColorScheme(
+    primary = DarkEmeraldPrimary,
+    onPrimary = Color(0xFF04291C),
+    primaryContainer = DarkEmeraldContainer,
+    onPrimaryContainer = EmeraldLight,
+    secondary = DarkSaffron,
+    onSecondary = Color(0xFF331D02),
+    secondaryContainer = DarkSaffronContainer,
+    onSecondaryContainer = SaffronSoft,
+    tertiary = DarkIndigo,
+    onTertiary = Color(0xFF0D233A),
+    tertiaryContainer = DarkIndigoContainer,
+    onTertiaryContainer = SlateIndigoSoft,
+    background = ObsidianBg,
+    onBackground = DarkInk,
+    surface = DarkCardSurface,
+    onSurface = DarkInk,
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkMuted,
+    outline = DarkOutline,
+    outlineVariant = Color(0xFF26322E),
+    error = DarkErrorRed,
+    onError = Color(0xFF3D0C0A),
+    errorContainer = DarkErrorContainer,
+    onErrorContainer = Color(0xFFFADBD9)
+)
+
+private val AppShapes = Shapes(
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
+
+@Composable
+fun HisabKhataTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = AppTypography,
+        shapes = AppShapes,
+        content = content
+    )
+}

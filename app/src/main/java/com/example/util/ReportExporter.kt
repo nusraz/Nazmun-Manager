@@ -1,0 +1,151 @@
+package com.example.util
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import com.example.model.BajarLog
+import com.example.model.BankSummary
+import com.example.model.FinanceTransaction
+import com.example.model.MealLog
+import com.example.model.TransactionType
+import java.io.File
+
+object ReportExporter {
+
+    fun buildTextSummary(
+        periodTitle: String,
+        income: Double,
+        generalExpense: Double,
+        bajarExpense: Double,
+        totalMeals: Double,
+        mealRate: Double,
+        bankSummaries: List<BankSummary>,
+        transactions: List<FinanceTransaction>,
+        meals: List<MealLog>,
+        bajar: List<BajarLog>,
+    ): String {
+        val totalExpense = generalExpense + bajarExpense
+        val net = income - totalExpense
+        return buildString {
+            appendLine("Nazmun Manager Report — $periodTitle")
+            appendLine("====================================")
+            appendLine("Total Income:      ${DateUtils.formatMoney(income)}")
+            appendLine("General Expense:   ${DateUtils.formatMoney(generalExpense)}")
+            appendLine("Bajar Expense:     ${DateUtils.formatMoney(bajarExpense)}")
+            appendLine("Total Outflow:     ${DateUtils.formatMoney(totalExpense)}")
+            appendLine("Net Balance:       ${DateUtils.formatMoney(net, showSign = true)}")
+            appendLine()
+            appendLine("Meal & Bajar Hishab")
+            appendLine("------------------------------------")
+            appendLine("Total Meals:       ${DateUtils.formatMealCount(totalMeals)}")
+            appendLine("Per-Meal Rate:     ${DateUtils.formatMoney(mealRate)}")
+            appendLine()
+            if (bankSummaries.isNotEmpty()) {
+                appendLine("Bank & Wallet Balances")
+                appendLine("------------------------------------")
+                bankSummaries.forEach { bs ->
+                    appendLine("${bs.bank.name} (${bs.bank.accountType}): ${DateUtils.formatMoney(bs.currentBalance)}")
+                }
+                appendLine()
+            }
+            appendLine("Entries: ${transactions.size} transactions, ${meals.size} meal days, ${bajar.size} bajar entries")
+        }
+    }
+
+    fun shareTextReport(context: Context, title: String, content: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Nazmun Manager Report - $title")
+            putExtra(Intent.EXTRA_TEXT, content)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Report"))
+    }
+
+    fun exportCsvAndShare(
+        context: Context,
+        periodTitle: String,
+        transactions: List<FinanceTransaction>,
+        meals: List<MealLog>,
+        bajar: List<BajarLog>,
+        bankSummaries: List<BankSummary>,
+    ) {
+        val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+        val safeName = periodTitle.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        val csvFile = File(reportsDir, "Nazmun_Manager_$safeName.csv")
+
+        val csv = buildString {
+            appendLine("Section,Date,TypeOrMeal,TitleOrCategory,Bank,AmountOrTotalMeals,Details")
+            transactions.forEach { tx ->
+                appendLine(
+                    listOf(
+                        "Transaction",
+                        DateUtils.epochDayToIsoDate(tx.dateEpochDay),
+                        tx.type,
+                        escapeCsv(tx.category),
+                        escapeCsv(tx.bankName),
+                        tx.amount.toString(),
+                        escapeCsv(tx.note.orEmpty())
+                    ).joinToString(",")
+                )
+            }
+            bajar.forEach { b ->
+                appendLine(
+                    listOf(
+                        "Bajar",
+                        DateUtils.epochDayToIsoDate(b.dateEpochDay),
+                        TransactionType.EXPENSE.name,
+                        escapeCsv(b.itemTitle),
+                        escapeCsv(b.bankName),
+                        b.amount.toString(),
+                        escapeCsv(b.quantityNote.orEmpty())
+                    ).joinToString(",")
+                )
+            }
+            meals.forEach { m ->
+                appendLine(
+                    listOf(
+                        "Meal",
+                        DateUtils.epochDayToIsoDate(m.dateEpochDay),
+                        "B:${m.breakfastCount} L:${m.lunchCount} D:${m.dinnerCount}",
+                        "Daily Meal",
+                        "-",
+                        m.totalMeals.toString(),
+                        escapeCsv(m.note.orEmpty())
+                    ).joinToString(",")
+                )
+            }
+            bankSummaries.forEach { bs ->
+                appendLine(
+                    listOf(
+                        "BankBalance",
+                        DateUtils.epochDayToIsoDate(DateUtils.todayEpochDay()),
+                        bs.bank.accountType,
+                        escapeCsv(bs.bank.name),
+                        escapeCsv(bs.bank.name),
+                        bs.currentBalance.toString(),
+                        "Opening: ${bs.bank.openingBalance}"
+                    ).joinToString(",")
+                )
+            }
+        }
+
+        csvFile.writeText(csv)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            csvFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "Nazmun Manager CSV - $periodTitle")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Export CSV for Google Sheets"))
+    }
+
+    private fun escapeCsv(raw: String): String {
+        val escaped = raw.replace("\"", "\"\"")
+        return "\"$escaped\""
+    }
+}

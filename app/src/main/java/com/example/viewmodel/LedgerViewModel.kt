@@ -1,0 +1,448 @@
+package com.example.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.GoogleSheetsSyncRepository
+import com.example.data.LedgerRepository
+import com.example.data.SheetsSyncConfig
+import com.example.model.BajarLog
+import com.example.model.BankAccount
+import com.example.model.BankAccountType
+import com.example.model.BankSummary
+import com.example.model.FinanceTransaction
+import com.example.model.MealLog
+import com.example.model.TransactionType
+import com.example.model.UiState
+import com.example.util.DateUtils
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class LedgerDataBundle(
+    val banks: List<BankAccount> = emptyList(),
+    val transactions: List<FinanceTransaction> = emptyList(),
+    val meals: List<MealLog> = emptyList(),
+    val bajar: List<BajarLog> = emptyList(),
+) {
+    val bankSummaries: List<BankSummary> by lazy {
+        banks.map { bank ->
+            val income = transactions
+                .filter { it.bankId == bank.id && it.type == TransactionType.INCOME.name }
+                .sumOf { it.amount }
+            val genExp = transactions
+                .filter { it.bankId == bank.id && it.type == TransactionType.EXPENSE.name }
+                .sumOf { it.amount }
+            val bajarExp = bajar
+                .filter { it.bankId == bank.id }
+                .sumOf { it.amount }
+            BankSummary(
+                bank = bank,
+                totalIncome = income,
+                totalGeneralExpense = genExp,
+                totalBajarExpense = bajarExp,
+            )
+        }
+    }
+
+    val totalBalanceAllBanks: Double
+        get() = bankSummaries.sumOf { it.currentBalance }
+}
+
+class LedgerViewModel(
+    private val repository: LedgerRepository,
+    private val sheetsRepo: GoogleSheetsSyncRepository,
+    private val currentUserId: String,
+) : ViewModel() {
+
+    private val _selectedYearMonth = MutableStateFlow(DateUtils.currentYearMonth())
+    val selectedYearMonth: StateFlow<String> = _selectedYearMonth.asStateFlow()
+
+    private val _selectedEpochDay = MutableStateFlow(DateUtils.todayEpochDay())
+    val selectedEpochDay: StateFlow<Long> = _selectedEpochDay.asStateFlow()
+
+    private val _selectedYear = MutableStateFlow(DateUtils.currentYear())
+    val selectedYear: StateFlow<Long> = _selectedYear.asStateFlow()
+
+    private val _rangeStartEpochDay = MutableStateFlow(DateUtils.currentMonthStartEpochDay())
+    val rangeStartEpochDay: StateFlow<Long> = _rangeStartEpochDay.asStateFlow()
+
+    private val _rangeEndEpochDay = MutableStateFlow(DateUtils.todayEpochDay())
+    val rangeEndEpochDay: StateFlow<Long> = _rangeEndEpochDay.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages = _messages.asSharedFlow()
+
+    val sheetsConfig: StateFlow<SheetsSyncConfig> = sheetsRepo.configFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = SheetsSyncConfig()
+        )
+
+    val ledgerState: StateFlow<UiState<LedgerDataBundle>> = combine(
+        repository.observeBanks(currentUserId),
+        repository.observeTransactions(currentUserId),
+        repository.observeMeals(currentUserId),
+        repository.observeBajar(currentUserId),
+    ) { banks, txs, meals, bajar ->
+        LedgerDataBundle(
+            banks = banks,
+            transactions = txs,
+            meals = meals,
+            bajar = bajar
+        )
+    }
+        .map<LedgerDataBundle, UiState<LedgerDataBundle>> { UiState.Success(it) }
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Error observing ledger streams", rootError)
+            emit(UiState.Error(rootError.message ?: "Failed to load ledger data"))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    fun shiftMonth(delta: Int) {
+        _selectedYearMonth.value = DateUtils.shiftYearMonth(_selectedYearMonth.value, delta)
+    }
+
+    fun setEpochDay(epochDay: Long) {
+        _selectedEpochDay.value = epochDay
+    }
+
+    fun shiftYear(delta: Int) {
+        _selectedYear.value = (_selectedYear.value + delta).coerceIn(1970L, 2200L)
+    }
+
+    fun setRangeStartEpochDay(epochDay: Long) {
+        _rangeStartEpochDay.value = epochDay
+        if (epochDay > _rangeEndEpochDay.value) {
+            _rangeEndEpochDay.value = epochDay
+        }
+    }
+
+    fun setRangeEndEpochDay(epochDay: Long) {
+        _rangeEndEpochDay.value = epochDay
+        if (epochDay < _rangeStartEpochDay.value) {
+            _rangeStartEpochDay.value = epochDay
+        }
+    }
+
+    fun setDateRange(startEpochDay: Long, endEpochDay: Long) {
+        if (startEpochDay <= endEpochDay) {
+            _rangeStartEpochDay.value = startEpochDay
+            _rangeEndEpochDay.value = endEpochDay
+        } else {
+            _rangeStartEpochDay.value = endEpochDay
+            _rangeEndEpochDay.value = startEpochDay
+        }
+    }
+
+    // --- Banks ---
+
+    fun addBank(
+        name: String,
+        accountType: BankAccountType,
+        openingBalance: Double,
+        accentColorKey: String,
+        onDone: () -> Unit = {},
+    ) = launchAction("Bank added") {
+        repository.addBank(name, accountType, openingBalance, accentColorKey).map { Unit }.also {
+            if (it.isSuccess) onDone()
+        }
+    }
+
+    fun updateBank(
+        bankId: String,
+        name: String,
+        accountType: BankAccountType,
+        openingBalance: Double,
+        accentColorKey: String,
+        onDone: () -> Unit = {},
+    ) = launchAction("Bank updated") {
+        repository.updateBank(bankId, name, accountType, openingBalance, accentColorKey).also {
+            if (it.isSuccess) onDone()
+        }
+    }
+
+    fun deleteBank(bankId: String) = launchAction("Bank deleted") {
+        repository.deleteBank(bankId)
+    }
+
+    // --- Income & Expense ---
+
+    fun addTransaction(
+        type: TransactionType,
+        amount: Double,
+        category: String,
+        bank: BankAccount,
+        note: String?,
+        dateEpochDay: Long,
+        onDone: () -> Unit = {},
+    ) = launchAction("${type.label} saved") {
+        repository.addTransaction(
+            type = type,
+            amount = amount,
+            category = category,
+            bankId = bank.id,
+            bankName = bank.name,
+            note = note,
+            dateEpochDay = dateEpochDay
+        ).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun updateTransaction(
+        transactionId: String,
+        type: TransactionType,
+        amount: Double,
+        category: String,
+        bank: BankAccount,
+        note: String?,
+        dateEpochDay: Long,
+        onDone: () -> Unit = {},
+    ) = launchAction("Entry updated") {
+        repository.updateTransaction(
+            transactionId = transactionId,
+            type = type,
+            amount = amount,
+            category = category,
+            bankId = bank.id,
+            bankName = bank.name,
+            note = note,
+            dateEpochDay = dateEpochDay
+        ).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun deleteTransaction(transactionId: String) = launchAction("Entry deleted") {
+        repository.deleteTransaction(transactionId).also {
+            if (it.isSuccess) triggerAutoSyncIfEnabled()
+        }
+    }
+
+    // --- Meals ---
+
+    fun addMeal(
+        dateEpochDay: Long,
+        breakfast: Double,
+        lunch: Double,
+        dinner: Double,
+        note: String?,
+        onDone: () -> Unit = {},
+    ) = launchAction("Meal hishab saved") {
+        repository.addMeal(dateEpochDay, breakfast, lunch, dinner, note).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun updateMeal(
+        mealId: String,
+        dateEpochDay: Long,
+        breakfast: Double,
+        lunch: Double,
+        dinner: Double,
+        note: String?,
+        onDone: () -> Unit = {},
+    ) = launchAction("Meal updated") {
+        repository.updateMeal(mealId, dateEpochDay, breakfast, lunch, dinner, note).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun deleteMeal(mealId: String) = launchAction("Meal deleted") {
+        repository.deleteMeal(mealId).also {
+            if (it.isSuccess) triggerAutoSyncIfEnabled()
+        }
+    }
+
+    // --- Bajar ---
+
+    fun addBajar(
+        itemTitle: String,
+        amount: Double,
+        bank: BankAccount,
+        quantityNote: String?,
+        dateEpochDay: Long,
+        onDone: () -> Unit = {},
+    ) = launchAction("Bajar expense saved") {
+        repository.addBajar(
+            itemTitle = itemTitle,
+            amount = amount,
+            bankId = bank.id,
+            bankName = bank.name,
+            quantityNote = quantityNote,
+            dateEpochDay = dateEpochDay
+        ).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun updateBajar(
+        bajarId: String,
+        itemTitle: String,
+        amount: Double,
+        bank: BankAccount,
+        quantityNote: String?,
+        dateEpochDay: Long,
+        onDone: () -> Unit = {},
+    ) = launchAction("Bajar updated") {
+        repository.updateBajar(
+            bajarId = bajarId,
+            itemTitle = itemTitle,
+            amount = amount,
+            bankId = bank.id,
+            bankName = bank.name,
+            quantityNote = quantityNote,
+            dateEpochDay = dateEpochDay
+        ).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun deleteBajar(bajarId: String) = launchAction("Bajar deleted") {
+        repository.deleteBajar(bajarId).also {
+            if (it.isSuccess) triggerAutoSyncIfEnabled()
+        }
+    }
+
+    // --- Google Sheets Optional Sync & Restore ---
+
+    fun saveSheetsConfig(url: String, autoSync: Boolean) {
+        viewModelScope.launch {
+            sheetsRepo.saveConfig(url, autoSync)
+            _messages.tryEmit("Google Sheets settings saved")
+        }
+    }
+
+    fun backupToGoogleSheets(urlOverride: String? = null) {
+        val bundle = (ledgerState.value as? UiState.Success)?.data ?: return
+        val url = (urlOverride ?: sheetsConfig.value.webAppUrl).trim()
+        if (url.isBlank()) {
+            _messages.tryEmit("Enter a Google Apps Script Web App URL first.")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = sheetsRepo.backupToSheet(
+                webAppUrl = url,
+                banks = bundle.banks,
+                transactions = bundle.transactions,
+                meals = bundle.meals,
+                bajar = bundle.bajar
+            )
+            _isBusy.value = false
+            result.fold(
+                onSuccess = { msg -> _messages.tryEmit(msg) },
+                onFailure = { err -> _messages.tryEmit(err.message ?: "Google Sheets backup failed") }
+            )
+        }
+    }
+
+    fun restoreFromGoogleSheets(urlOverride: String? = null) {
+        val url = (urlOverride ?: sheetsConfig.value.webAppUrl).trim()
+        if (url.isBlank()) {
+            _messages.tryEmit("Enter a Google Apps Script Web App URL first.")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val fetchRes = sheetsRepo.restoreFromSheet(url)
+            fetchRes.fold(
+                onSuccess = { payload ->
+                    val saveRes = repository.restoreFromBackup(
+                        banks = payload.banks,
+                        transactions = payload.transactions,
+                        meals = payload.meals,
+                        bajar = payload.bajar
+                    )
+                    _isBusy.value = false
+                    saveRes.fold(
+                        onSuccess = { count ->
+                            _messages.tryEmit("Restored $count items from Google Sheets.")
+                        },
+                        onFailure = { err ->
+                            _messages.tryEmit(err.message ?: "Failed to save restored items")
+                        }
+                    )
+                },
+                onFailure = { err ->
+                    _isBusy.value = false
+                    _messages.tryEmit(err.message ?: "Could not restore from Google Sheets")
+                }
+            )
+        }
+    }
+
+    private fun triggerAutoSyncIfEnabled() {
+        val cfg = sheetsConfig.value
+        if (!cfg.autoSyncEnabled || cfg.webAppUrl.isBlank()) return
+        val bundle = (ledgerState.value as? UiState.Success)?.data ?: return
+        viewModelScope.launch {
+            sheetsRepo.backupToSheet(
+                webAppUrl = cfg.webAppUrl,
+                banks = bundle.banks,
+                transactions = bundle.transactions,
+                meals = bundle.meals,
+                bajar = bundle.bajar
+            )
+        }
+    }
+
+    private fun launchAction(successMsg: String, block: suspend () -> Result<Unit>) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = block()
+            _isBusy.value = false
+            res.fold(
+                onSuccess = { _messages.tryEmit(successMsg) },
+                onFailure = { err -> _messages.tryEmit(err.message ?: "Operation failed") }
+            )
+        }
+    }
+
+    private companion object {
+        const val TAG = "LedgerVM"
+        const val STOP_TIMEOUT_MILLIS = 5000L
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Nazmun Manager",
+  "description": "Personal finance, multi-bank balance, meal count & bajar expense tracker with reports and optional Google Sheets backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

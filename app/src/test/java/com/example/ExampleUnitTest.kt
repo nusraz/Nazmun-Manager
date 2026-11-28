@@ -1,0 +1,309 @@
+package com.example
+
+import com.example.model.BajarLog
+import com.example.model.BankAccount
+import com.example.model.BankAccountType
+import com.example.model.FinanceTransaction
+import com.example.model.MealLog
+import com.example.model.ReportPeriodMode
+import com.example.model.TransactionType
+import com.example.util.DateUtils
+import com.example.util.StatementBuilder
+import com.example.util.StatementEntryKind
+import com.example.viewmodel.LedgerDataBundle
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ExampleUnitTest {
+    @Test
+    fun addition_isCorrect() {
+        assertEquals(4, 2 + 2)
+    }
+
+    @Test
+    fun multiBankBalances_recalculateAccurately_fromIncomeExpenseAndBajar() {
+        val cash = BankAccount(
+            id = "cash_1",
+            name = "Cash",
+            accountType = BankAccountType.CASH.name,
+            openingBalance = 5000.0
+        )
+        val bkash = BankAccount(
+            id = "bkash_1",
+            name = "bKash",
+            accountType = BankAccountType.MFS.name,
+            openingBalance = 2000.0
+        )
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t1",
+                type = TransactionType.INCOME.name,
+                amount = 15000.0,
+                bankId = "bkash_1",
+                bankName = "bKash"
+            ),
+            FinanceTransaction(
+                id = "t2",
+                type = TransactionType.EXPENSE.name,
+                amount = 1200.0,
+                bankId = "cash_1",
+                bankName = "Cash"
+            )
+        )
+        val bajar = listOf(
+            BajarLog(
+                id = "b1",
+                itemTitle = "Chal & Fish",
+                amount = 850.0,
+                bankId = "cash_1",
+                bankName = "Cash"
+            )
+        )
+
+        val bundle = LedgerDataBundle(
+            banks = listOf(cash, bkash),
+            transactions = txs,
+            meals = emptyList(),
+            bajar = bajar
+        )
+
+        val cashSummary = bundle.bankSummaries.first { it.bank.id == "cash_1" }
+        val bkashSummary = bundle.bankSummaries.first { it.bank.id == "bkash_1" }
+
+        assertEquals(2950.0, cashSummary.currentBalance, 0.01)
+        assertEquals(17000.0, bkashSummary.currentBalance, 0.01)
+        assertEquals(19950.0, bundle.totalBalanceAllBanks, 0.01)
+    }
+
+    @Test
+    fun dateUtils_epochDayRoundTrip() {
+        val day = DateUtils.calendarToEpochDay(2026, 10, 27)
+        assertEquals("2026-11", DateUtils.epochDayToYearMonth(day))
+        assertEquals(2026L, DateUtils.epochDayToYear(day))
+        assertEquals("2026-11-27", DateUtils.epochDayToIsoDate(day))
+        assertEquals(day, DateUtils.isoDateToEpochDay("2026-11-27"))
+    }
+
+    @Test
+    fun statementBuilder_ordersChronologically_andComputesRunningNetAndMealRate() {
+        val d1 = DateUtils.calendarToEpochDay(2026, 10, 1)
+        val d2 = DateUtils.calendarToEpochDay(2026, 10, 5)
+        val d3 = DateUtils.calendarToEpochDay(2026, 10, 3)
+
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t_exp",
+                type = TransactionType.EXPENSE.name,
+                amount = 1200.0,
+                category = "Rent",
+                bankName = "bKash",
+                dateEpochDay = d2
+            ),
+            FinanceTransaction(
+                id = "t_inc",
+                type = TransactionType.INCOME.name,
+                amount = 10000.0,
+                category = "Salary",
+                bankName = "DBBL",
+                dateEpochDay = d1
+            )
+        )
+        val bajar = listOf(
+            BajarLog(
+                id = "b1",
+                itemTitle = "Vegetables & Meat",
+                amount = 800.0,
+                bankName = "Cash",
+                dateEpochDay = d3
+            )
+        )
+        val meals = listOf(
+            MealLog(
+                id = "m1",
+                dateEpochDay = d3,
+                breakfastCount = 1.0,
+                lunchCount = 1.0,
+                dinnerCount = 2.0,
+                totalMeals = 4.0
+            )
+        )
+
+        val statement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = bajar,
+            meals = meals,
+            bankSummaries = emptyList()
+        )
+
+        assertEquals(3, statement.ledgerRows.size)
+        // Newest entry first (d2), then d3, then oldest (d1), with chronological runningNet preserved
+        assertEquals(StatementEntryKind.EXPENSE, statement.ledgerRows[0].kind)
+        assertEquals(8000.0, statement.ledgerRows[0].runningNet, 0.01)
+
+        assertEquals(StatementEntryKind.BAJAR, statement.ledgerRows[1].kind)
+        assertEquals(9200.0, statement.ledgerRows[1].runningNet, 0.01)
+
+        assertEquals(StatementEntryKind.INCOME, statement.ledgerRows[2].kind)
+        assertEquals(10000.0, statement.ledgerRows[2].runningNet, 0.01)
+
+        assertEquals(8000.0, statement.netCashflow, 0.01)
+        assertEquals(200.0, statement.mealRate, 0.01)
+        assertEquals(
+            "Nazmun_Manager_Statement_month_November_2026.pdf",
+            StatementBuilder.suggestedPdfFileName(statement)
+        )
+    }
+
+    @Test
+    fun rangeStatement_buildsCustomRangeFileName_andIncludesRangeEntries() {
+        val d1 = DateUtils.calendarToEpochDay(2026, 10, 2)
+        val d2 = DateUtils.calendarToEpochDay(2026, 10, 10)
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t1",
+                type = TransactionType.INCOME.name,
+                amount = 5000.0,
+                category = "Bonus",
+                bankName = "Cash",
+                dateEpochDay = d1
+            ),
+            FinanceTransaction(
+                id = "t2",
+                type = TransactionType.EXPENSE.name,
+                amount = 1500.0,
+                category = "Transport",
+                bankName = "Cash",
+                dateEpochDay = d2
+            )
+        )
+        val statement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.RANGE,
+            periodTitle = "02 Nov 2026 - 10 Nov 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            bankSummaries = emptyList()
+        )
+        assertEquals(2, statement.ledgerRows.size)
+        assertEquals(3500.0, statement.netCashflow, 0.01)
+        assertEquals(
+            "Nazmun_Manager_Statement_range_02_Nov_2026_-_10_Nov_2026.pdf",
+            StatementBuilder.suggestedPdfFileName(statement)
+        )
+    }
+
+    @Test
+    fun categoryBreakdowns_groupsExpenseAndBajarEntries_forSelectedPeriod() {
+        val d1 = DateUtils.calendarToEpochDay(2026, 10, 4)
+        val d2 = DateUtils.calendarToEpochDay(2026, 10, 9)
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t1",
+                type = TransactionType.EXPENSE.name,
+                amount = 600.0,
+                category = "Transport",
+                bankName = "Cash",
+                note = "Rickshaw & Bus",
+                dateEpochDay = d1
+            ),
+            FinanceTransaction(
+                id = "t2",
+                type = TransactionType.EXPENSE.name,
+                amount = 400.0,
+                category = "Transport",
+                bankName = "bKash",
+                note = "Uber",
+                dateEpochDay = d2
+            )
+        )
+        val bajar = listOf(
+            BajarLog(
+                id = "b1",
+                itemTitle = "Rice & Fish",
+                amount = 1000.0,
+                bankName = "Cash",
+                dateEpochDay = d2
+            )
+        )
+        val statement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = bajar,
+            meals = emptyList(),
+            bankSummaries = emptyList()
+        )
+        assertEquals(2, statement.categoryBreakdowns.size)
+        val transport = statement.categoryBreakdowns.first { it.category == "Transport" }
+        assertEquals(1000.0, transport.totalAmount, 0.01)
+        assertEquals(2, transport.entryCount)
+        assertEquals(50.0, transport.sharePercent, 0.01)
+        assertEquals(2, transport.entries.size)
+
+        val bajarCat = statement.categoryBreakdowns.first { it.category == "Bajar (Grocery)" }
+        assertEquals(1000.0, bajarCat.totalAmount, 0.01)
+        assertEquals(1, bajarCat.entryCount)
+    }
+
+    @Test
+    fun categoryFilter_setsDistinctFileNames_andEntryCounts() {
+        val d1 = DateUtils.calendarToEpochDay(2026, 10, 4)
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t1",
+                type = TransactionType.EXPENSE.name,
+                amount = 500.0,
+                category = "Bills",
+                bankName = "bKash",
+                dateEpochDay = d1
+            )
+        )
+        val meals = listOf(
+            MealLog(
+                id = "m1",
+                dateEpochDay = d1,
+                breakfastCount = 1.0,
+                lunchCount = 1.0,
+                dinnerCount = 1.0,
+                totalMeals = 3.0
+            )
+        )
+
+        val entriesOnly = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = meals,
+            bankSummaries = emptyList(),
+            categoryFilter = com.example.model.ReportCategoryFilter.ENTRIES
+        )
+        assertEquals(1, entriesOnly.totalEntryCount)
+        assertEquals(
+            "Nazmun_Manager_Statement_entries_month_November_2026.pdf",
+            StatementBuilder.suggestedPdfFileName(entriesOnly)
+        )
+
+        val mealsOnly = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = meals,
+            bankSummaries = emptyList(),
+            categoryFilter = com.example.model.ReportCategoryFilter.MEALS
+        )
+        assertEquals(1, mealsOnly.totalEntryCount)
+        assertEquals(
+            "Nazmun_Manager_Statement_meals_month_November_2026.pdf",
+            StatementBuilder.suggestedPdfFileName(mealsOnly)
+        )
+    }
+}
