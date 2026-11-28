@@ -89,12 +89,12 @@ jobs:
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
           NOTES_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/release-notes-XXXXXX.md")"
-          cat > "$NOTES_FILE" <<EOF
-          This is an automatically generated debug APK built by GitHub Actions.
-
-          - **GitHub Actions Run Number:** ${GITHUB_RUN_NUMBER}
-          - **Source Commit SHA:** ${GITHUB_SHA}
-          EOF
+          {
+            echo "This is an automatically generated debug APK built by GitHub Actions."
+            echo ""
+            echo "- **GitHub Actions Run Number:** ${GITHUB_RUN_NUMBER}"
+            echo "- **Source Commit SHA:** ${GITHUB_SHA}"
+          } > "$NOTES_FILE"
 
           gh release create "$RELEASE_TAG" \
             "$ASSET_PATH" \
@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          DIRECT_URL="https://github.com{GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
+          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
 
           if [ "${{ steps.publish_release.outcome }}" = "success" ]; then
             echo "### DIRECT APK DOWNLOAD" >> "$GITHUB_STEP_SUMMARY"
