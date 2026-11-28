@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">Nazmun Manager</string>
+    <string name="default_web_client_id" translatable="false">YOUR_WEB_CLIENT_://googleusercontent.com</string>
+    <string name="app_name">Nazmun Manager</string>
     <string name="nav_dashboard">Dashboard</string>
     <string name="nav_entry">Entry</string>
     <string name="nav_meals">Meal &amp; Bajar</string>
