@@ -1,6 +1,7 @@
 package com.example.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
@@ -41,6 +42,10 @@ enum class ReportCategoryFilter(val label: String, val statementTitle: String) {
     MEALS("Meal Statement", "Meal Statement")
 }
 
+val Timestamp?.epochMillisFast: Long
+    get() = if (this == null) 0L else seconds * 1000L + nanoseconds / 1_000_000L
+
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class BankAccount(
@@ -54,6 +59,7 @@ data class BankAccount(
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class FinanceTransaction(
@@ -72,6 +78,7 @@ data class FinanceTransaction(
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class MealLog(
@@ -89,6 +96,7 @@ data class MealLog(
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
+@Immutable
 @Keep
 @IgnoreExtraProperties
 data class BajarLog(
@@ -106,6 +114,7 @@ data class BajarLog(
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
+@Immutable
 data class BankSummary(
     val bank: BankAccount,
     val totalIncome: Double,

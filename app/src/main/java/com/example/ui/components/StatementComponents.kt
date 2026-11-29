@@ -86,10 +86,17 @@ fun PdfStatementActionsCard(
 ) {
     var categoryDropdownExpanded by remember { mutableStateOf(false) }
 
-    val summaryLine = when (selectedCategory) {
-        ReportCategoryFilter.ALL -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger & ${statement.meals.size} meal entries"
-        ReportCategoryFilter.ENTRIES -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger entries"
-        ReportCategoryFilter.MEALS -> "${statement.periodTitle} • ${statement.meals.size} meal days"
+    val summaryLine = remember(
+        selectedCategory,
+        statement.periodTitle,
+        statement.ledgerRows.size,
+        statement.meals.size
+    ) {
+        when (selectedCategory) {
+            ReportCategoryFilter.ALL -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger & ${statement.meals.size} meal entries"
+            ReportCategoryFilter.ENTRIES -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger entries"
+            ReportCategoryFilter.MEALS -> "${statement.periodTitle} • ${statement.meals.size} meal days"
+        }
     }
 
     Card(
@@ -472,8 +479,8 @@ fun DateRangeSelectorSection(
     onSelectEnd: (Long) -> Unit,
     onApplyPreset: (start: Long, end: Long) -> Unit,
 ) {
-    val today = DateUtils.todayEpochDay()
-    val monthStart = DateUtils.currentMonthStartEpochDay()
+    val today = remember { DateUtils.todayEpochDay() }
+    val monthStart = remember { DateUtils.currentMonthStartEpochDay() }
     val last7Start = today - 6L
     val last30Start = today - 29L
 

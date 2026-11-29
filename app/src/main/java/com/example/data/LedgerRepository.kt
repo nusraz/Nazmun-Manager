@@ -9,6 +9,7 @@ import com.example.model.FinanceTransaction
 import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.util.DateUtils
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -18,10 +19,15 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -34,6 +40,9 @@ class LedgerRepository(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
     )
+
+    private val _asyncSyncErrors = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val asyncSyncErrors: SharedFlow<String> = _asyncSyncErrors.asSharedFlow()
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
@@ -113,6 +122,7 @@ class LedgerRepository(
             userDoc(uid).collection(subcollection)
                 .snapshots()
                 .map(mapper)
+                .flowOn(Dispatchers.Default)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -125,6 +135,22 @@ class LedgerRepository(
                     throw error
                 }
         )
+    }
+
+    /**
+     * Firestore persists writes to the local SQLite cache and notifies active snapshot listeners
+     * synchronously in <1ms. Do not block UI clicks waiting on network round-trips; any server
+     * or rule rejection is logged via [handleFirestoreError] and surfaced asynchronously.
+     */
+    private fun fireWrite(
+        task: Task<Void>,
+        operationType: OperationType,
+        docPath: String,
+    ) {
+        task.addOnFailureListener { ex ->
+            handleFirestoreError(ex, operationType, docPath)
+            _asyncSyncErrors.tryEmit(ex.message ?: "Cloud sync failed")
+        }
     }
 
     // --- Banks ---
@@ -153,7 +179,7 @@ class LedgerRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            docRef.set(payload).await()
+            fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -180,15 +206,19 @@ class LedgerRepository(
             val safeColor = if (accentColorKey in ALLOWED_COLORS) accentColorKey else "EMERALD"
             val docRef = userDoc(uid).collection("banks").document(bankId)
             docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "name" to cleanName,
-                    "accountType" to accountType.name,
-                    "openingBalance" to openingBalance,
-                    "accentColorKey" to safeColor,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
+            fireWrite(
+                docRef.update(
+                    mapOf(
+                        "name" to cleanName,
+                        "accountType" to accountType.name,
+                        "openingBalance" to openingBalance,
+                        "accentColorKey" to safeColor,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ),
+                OperationType.UPDATE,
+                docPath
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -205,7 +235,7 @@ class LedgerRepository(
             require(bankId.isNotBlank()) { "Bank ID is required." }
             val docRef = userDoc(uid).collection("banks").document(bankId)
             docPath = docRef.path
-            docRef.delete().await()
+            fireWrite(docRef.delete(), OperationType.DELETE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -253,7 +283,7 @@ class LedgerRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             if (cleanNote != null) payload["note"] = cleanNote
-            docRef.set(payload).await()
+            fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -287,20 +317,24 @@ class LedgerRepository(
 
             val docRef = userDoc(uid).collection("transactions").document(transactionId)
             docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "type" to type.name,
-                    "amount" to amount,
-                    "category" to cleanCat,
-                    "bankId" to bankId,
-                    "bankName" to cleanBankName,
-                    "note" to cleanNote,
-                    "dateEpochDay" to dateEpochDay,
-                    "yearMonth" to ym,
-                    "year" to yr,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
+            fireWrite(
+                docRef.update(
+                    mapOf(
+                        "type" to type.name,
+                        "amount" to amount,
+                        "category" to cleanCat,
+                        "bankId" to bankId,
+                        "bankName" to cleanBankName,
+                        "note" to cleanNote,
+                        "dateEpochDay" to dateEpochDay,
+                        "yearMonth" to ym,
+                        "year" to yr,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ),
+                OperationType.UPDATE,
+                docPath
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -317,7 +351,7 @@ class LedgerRepository(
             require(transactionId.isNotBlank()) { "Transaction ID is required." }
             val docRef = userDoc(uid).collection("transactions").document(transactionId)
             docPath = docRef.path
-            docRef.delete().await()
+            fireWrite(docRef.delete(), OperationType.DELETE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -363,7 +397,7 @@ class LedgerRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             if (cleanNote != null) payload["note"] = cleanNote
-            docRef.set(payload).await()
+            fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -396,19 +430,23 @@ class LedgerRepository(
 
             val docRef = userDoc(uid).collection("meals").document(mealId)
             docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "dateEpochDay" to dateEpochDay,
-                    "yearMonth" to ym,
-                    "year" to yr,
-                    "breakfastCount" to breakfastCount,
-                    "lunchCount" to lunchCount,
-                    "dinnerCount" to dinnerCount,
-                    "totalMeals" to total,
-                    "note" to cleanNote,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
+            fireWrite(
+                docRef.update(
+                    mapOf(
+                        "dateEpochDay" to dateEpochDay,
+                        "yearMonth" to ym,
+                        "year" to yr,
+                        "breakfastCount" to breakfastCount,
+                        "lunchCount" to lunchCount,
+                        "dinnerCount" to dinnerCount,
+                        "totalMeals" to total,
+                        "note" to cleanNote,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ),
+                OperationType.UPDATE,
+                docPath
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -425,7 +463,7 @@ class LedgerRepository(
             require(mealId.isNotBlank()) { "Meal ID is required." }
             val docRef = userDoc(uid).collection("meals").document(mealId)
             docPath = docRef.path
-            docRef.delete().await()
+            fireWrite(docRef.delete(), OperationType.DELETE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -472,7 +510,7 @@ class LedgerRepository(
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             if (cleanQty != null) payload["quantityNote"] = cleanQty
-            docRef.set(payload).await()
+            fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -506,19 +544,23 @@ class LedgerRepository(
 
             val docRef = userDoc(uid).collection("bajar").document(bajarId)
             docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "itemTitle" to cleanTitle,
-                    "amount" to amount,
-                    "bankId" to bankId,
-                    "bankName" to cleanBankName,
-                    "quantityNote" to cleanQty,
-                    "dateEpochDay" to dateEpochDay,
-                    "yearMonth" to ym,
-                    "year" to yr,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
-            ).await()
+            fireWrite(
+                docRef.update(
+                    mapOf(
+                        "itemTitle" to cleanTitle,
+                        "amount" to amount,
+                        "bankId" to bankId,
+                        "bankName" to cleanBankName,
+                        "quantityNote" to cleanQty,
+                        "dateEpochDay" to dateEpochDay,
+                        "yearMonth" to ym,
+                        "year" to yr,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ),
+                OperationType.UPDATE,
+                docPath
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -535,7 +577,7 @@ class LedgerRepository(
             require(bajarId.isNotBlank()) { "Bajar ID is required." }
             val docRef = userDoc(uid).collection("bajar").document(bajarId)
             docPath = docRef.path
-            docRef.delete().await()
+            fireWrite(docRef.delete(), OperationType.DELETE, docPath)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -557,8 +599,18 @@ class LedgerRepository(
         return try {
             val uid = requireUserId()
             var restoredCount = 0
+            var batch = db.batch()
+            var opsInBatch = 0
 
-            banks.forEach { bank ->
+            suspend fun flushIfNeeded(force: Boolean = false) {
+                if (opsInBatch >= RESTORE_BATCH_LIMIT || (force && opsInBatch > 0)) {
+                    batch.commit().await()
+                    batch = db.batch()
+                    opsInBatch = 0
+                }
+            }
+
+            for (bank in banks) {
                 val safeId = sanitizeDocId(bank.id)
                 val ref = if (safeId != null) {
                     userDoc(uid).collection("banks").document(safeId)
@@ -568,22 +620,28 @@ class LedgerRepository(
                 docPath = ref.path
                 val type = BankAccountType.fromRaw(bank.accountType).name
                 val color = if (bank.accentColorKey in ALLOWED_COLORS) bank.accentColorKey else "EMERALD"
-                ref.set(
+                val safeBalance = if (bank.openingBalance.isFinite()) {
+                    bank.openingBalance.coerceIn(0.0, 1_000_000_000.0)
+                } else 0.0
+                batch.set(
+                    ref,
                     mapOf(
                         "userId" to uid,
                         "name" to bank.name.trim().ifEmpty { "Account" }.take(60),
                         "accountType" to type,
-                        "openingBalance" to bank.openingBalance.coerceAtLeast(0.0),
+                        "openingBalance" to safeBalance,
                         "accentColorKey" to color,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
-                ).await()
+                )
+                opsInBatch++
                 restoredCount++
+                flushIfNeeded()
             }
 
-            transactions.forEach { tx ->
-                if (!tx.amount.isFinite() || tx.amount <= 0.0 || tx.amount > 1_000_000_000.0) return@forEach
+            for (tx in transactions) {
+                if (!tx.amount.isFinite() || tx.amount <= 0.0 || tx.amount > 1_000_000_000.0) continue
                 val safeId = sanitizeDocId(tx.id)
                 val ref = if (safeId != null) {
                     userDoc(uid).collection("transactions").document(safeId)
@@ -606,16 +664,18 @@ class LedgerRepository(
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 tx.note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }?.let { payload["note"] = it }
-                ref.set(payload).await()
+                batch.set(ref, payload)
+                opsInBatch++
                 restoredCount++
+                flushIfNeeded()
             }
 
-            meals.forEach { meal ->
+            for (meal in meals) {
                 val bCount = if (meal.breakfastCount.isFinite()) meal.breakfastCount.coerceIn(0.0, 50.0) else 0.0
                 val lCount = if (meal.lunchCount.isFinite()) meal.lunchCount.coerceIn(0.0, 50.0) else 0.0
                 val dCount = if (meal.dinnerCount.isFinite()) meal.dinnerCount.coerceIn(0.0, 50.0) else 0.0
                 val total = bCount + lCount + dCount
-                if (total <= 0.0) return@forEach
+                if (total <= 0.0) continue
                 val safeId = sanitizeDocId(meal.id)
                 val ref = if (safeId != null) {
                     userDoc(uid).collection("meals").document(safeId)
@@ -637,12 +697,14 @@ class LedgerRepository(
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 meal.note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }?.let { payload["note"] = it }
-                ref.set(payload).await()
+                batch.set(ref, payload)
+                opsInBatch++
                 restoredCount++
+                flushIfNeeded()
             }
 
-            bajar.forEach { b ->
-                if (!b.amount.isFinite() || b.amount <= 0.0 || b.amount > 1_000_000_000.0) return@forEach
+            for (b in bajar) {
+                if (!b.amount.isFinite() || b.amount <= 0.0 || b.amount > 1_000_000_000.0) continue
                 val safeId = sanitizeDocId(b.id)
                 val ref = if (safeId != null) {
                     userDoc(uid).collection("bajar").document(safeId)
@@ -664,10 +726,13 @@ class LedgerRepository(
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 b.quantityNote?.trim()?.take(80)?.takeIf { it.isNotEmpty() }?.let { payload["quantityNote"] = it }
-                ref.set(payload).await()
+                batch.set(ref, payload)
+                opsInBatch++
                 restoredCount++
+                flushIfNeeded()
             }
 
+            flushIfNeeded(force = true)
             Result.success(restoredCount)
         } catch (e: CancellationException) {
             throw e
@@ -687,6 +752,7 @@ class LedgerRepository(
     }
 
     companion object {
+        private const val RESTORE_BATCH_LIMIT = 450
         val ALLOWED_COLORS = setOf("EMERALD", "INDIGO", "AMBER", "TEAL", "CRIMSON", "SLATE")
     }
 }

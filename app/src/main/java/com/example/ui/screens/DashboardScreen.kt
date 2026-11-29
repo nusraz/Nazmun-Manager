@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,8 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,6 +58,7 @@ import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.BankSummary
 import com.example.model.TransactionType
+import com.example.model.epochMillisFast
 import com.example.ui.components.AddEditBankDialog
 import com.example.ui.components.MonthSelectorBar
 import com.example.ui.components.bankTypeIcon
@@ -76,6 +76,19 @@ import com.example.ui.theme.MealTealBg
 import com.example.ui.theme.bankAccentColors
 import com.example.util.DateUtils
 import com.example.viewmodel.LedgerDataBundle
+
+private data class DashboardMonthlyStats(
+    val income: Double,
+    val generalExpense: Double,
+    val bajarExpense: Double,
+    val totalMeals: Double,
+    val mealDaysCount: Int,
+    val bajarTripsCount: Int,
+) {
+    val totalExpense: Double get() = generalExpense + bajarExpense
+    val net: Double get() = income - totalExpense
+    val mealRate: Double get() = if (totalMeals > 0.0) bajarExpense / totalMeals else 0.0
+}
 
 private sealed interface RecentFeedItem {
     val epochDay: Long
@@ -128,31 +141,49 @@ fun DashboardScreen(
     var showBankDialog by remember { mutableStateOf(false) }
     var editingBank by remember { mutableStateOf<BankAccount?>(null) }
 
-    val monthTx = remember(bundle.transactions, selectedYearMonth) {
-        bundle.transactions.filter { it.yearMonth == selectedYearMonth }
+    val stats = remember(bundle.transactions, bundle.bajar, bundle.meals, selectedYearMonth) {
+        var income = 0.0
+        var genExp = 0.0
+        for (tx in bundle.transactions) {
+            if (tx.yearMonth == selectedYearMonth) {
+                if (tx.type == TransactionType.INCOME.name) income += tx.amount else genExp += tx.amount
+            }
+        }
+        var bajarExp = 0.0
+        var bajarCount = 0
+        for (b in bundle.bajar) {
+            if (b.yearMonth == selectedYearMonth) {
+                bajarExp += b.amount
+                bajarCount++
+            }
+        }
+        var mealsSum = 0.0
+        var mealCount = 0
+        for (m in bundle.meals) {
+            if (m.yearMonth == selectedYearMonth) {
+                mealsSum += m.totalMeals
+                mealCount++
+            }
+        }
+        DashboardMonthlyStats(
+            income = income,
+            generalExpense = genExp,
+            bajarExpense = bajarExp,
+            totalMeals = mealsSum,
+            mealDaysCount = mealCount,
+            bajarTripsCount = bajarCount,
+        )
     }
-    val monthBajar = remember(bundle.bajar, selectedYearMonth) {
-        bundle.bajar.filter { it.yearMonth == selectedYearMonth }
-    }
-    val monthMeals = remember(bundle.meals, selectedYearMonth) {
-        bundle.meals.filter { it.yearMonth == selectedYearMonth }
-    }
+    val monthIncome = stats.income
+    val monthGeneralExpense = stats.generalExpense
+    val monthBajarExpense = stats.bajarExpense
+    val monthTotalExpense = stats.totalExpense
+    val monthNet = stats.net
+    val totalMeals = stats.totalMeals
+    val mealRate = stats.mealRate
 
-    val monthIncome = remember(monthTx) {
-        monthTx.filter { it.type == TransactionType.INCOME.name }.sumOf { it.amount }
-    }
-    val monthGeneralExpense = remember(monthTx) {
-        monthTx.filter { it.type == TransactionType.EXPENSE.name }.sumOf { it.amount }
-    }
-    val monthBajarExpense = remember(monthBajar) { monthBajar.sumOf { it.amount } }
-    val monthTotalExpense = monthGeneralExpense + monthBajarExpense
-    val monthNet = monthIncome - monthTotalExpense
-
-    val totalMeals = remember(monthMeals) { monthMeals.sumOf { it.totalMeals } }
-    val mealRate = if (totalMeals > 0.0) monthBajarExpense / totalMeals else 0.0
-
-    val recentItems = remember(bundle) {
-        val list = mutableListOf<RecentFeedItem>()
+    val recentItems = remember(bundle.transactions, bundle.bajar, bundle.meals) {
+        val list = ArrayList<RecentFeedItem>(14)
         bundle.transactions.take(6).forEach { tx ->
             list += RecentFeedItem.Tx(
                 title = tx.category,
@@ -160,7 +191,7 @@ fun DashboardScreen(
                 amount = tx.amount,
                 isIncome = tx.type == TransactionType.INCOME.name,
                 epochDay = tx.dateEpochDay,
-                createdMillis = tx.createdAt?.toDate()?.time ?: 0L,
+                createdMillis = tx.createdAt.epochMillisFast,
                 key = "tx_${tx.id}"
             )
         }
@@ -170,7 +201,7 @@ fun DashboardScreen(
                 subtitle = "Bajar • ${b.bankName}",
                 amount = b.amount,
                 epochDay = b.dateEpochDay,
-                createdMillis = b.createdAt?.toDate()?.time ?: 0L,
+                createdMillis = b.createdAt.epochMillisFast,
                 key = "bajar_${b.id}"
             )
         }
@@ -179,7 +210,7 @@ fun DashboardScreen(
                 totalMeals = m.totalMeals,
                 detail = "B:${DateUtils.formatMealCount(m.breakfastCount)} • L:${DateUtils.formatMealCount(m.lunchCount)} • D:${DateUtils.formatMealCount(m.dinnerCount)}",
                 epochDay = m.dateEpochDay,
-                createdMillis = m.createdAt?.toDate()?.time ?: 0L,
+                createdMillis = m.createdAt.epochMillisFast,
                 key = "meal_${m.id}"
             )
         }
@@ -410,13 +441,11 @@ fun DashboardScreen(
                         }
                     }
                 } else {
-                    Row(
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        bundle.bankSummaries.forEach { summary ->
+                        items(bundle.bankSummaries, key = { it.bank.id }) { summary ->
                             BankAccountCard(
                                 summary = summary,
                                 onClick = {
@@ -504,7 +533,7 @@ fun DashboardScreen(
                             Column {
                                 Text("Meal & Bajar Hishab", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "${monthMeals.size} meal days • ${monthBajar.size} bajar trips",
+                                    "${stats.mealDaysCount} meal days • ${stats.bajarTripsCount} bajar trips",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

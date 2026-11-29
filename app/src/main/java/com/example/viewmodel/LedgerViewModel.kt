@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.GoogleSheetsSyncRepository
@@ -17,6 +18,7 @@ import com.example.model.UiState
 import com.example.util.DateUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,38 +27,50 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class LedgerDataBundle(
     val banks: List<BankAccount> = emptyList(),
     val transactions: List<FinanceTransaction> = emptyList(),
     val meals: List<MealLog> = emptyList(),
     val bajar: List<BajarLog> = emptyList(),
-) {
-    val bankSummaries: List<BankSummary> by lazy {
-        banks.map { bank ->
-            val income = transactions
-                .filter { it.bankId == bank.id && it.type == TransactionType.INCOME.name }
-                .sumOf { it.amount }
-            val genExp = transactions
-                .filter { it.bankId == bank.id && it.type == TransactionType.EXPENSE.name }
-                .sumOf { it.amount }
-            val bajarExp = bajar
-                .filter { it.bankId == bank.id }
-                .sumOf { it.amount }
-            BankSummary(
-                bank = bank,
-                totalIncome = income,
-                totalGeneralExpense = genExp,
-                totalBajarExpense = bajarExp,
-            )
+    val bankSummaries: List<BankSummary> = computeBankSummaries(banks, transactions, bajar),
+    val totalBalanceAllBanks: Double = bankSummaries.sumOf { it.currentBalance },
+)
+
+private fun computeBankSummaries(
+    banks: List<BankAccount>,
+    transactions: List<FinanceTransaction>,
+    bajar: List<BajarLog>,
+): List<BankSummary> {
+    if (banks.isEmpty()) return emptyList()
+    val incomeByBank = HashMap<String, Double>(banks.size * 2)
+    val expenseByBank = HashMap<String, Double>(banks.size * 2)
+    val bajarByBank = HashMap<String, Double>(banks.size * 2)
+
+    for (tx in transactions) {
+        if (tx.type == TransactionType.INCOME.name) {
+            incomeByBank[tx.bankId] = (incomeByBank[tx.bankId] ?: 0.0) + tx.amount
+        } else {
+            expenseByBank[tx.bankId] = (expenseByBank[tx.bankId] ?: 0.0) + tx.amount
         }
     }
+    for (b in bajar) {
+        bajarByBank[b.bankId] = (bajarByBank[b.bankId] ?: 0.0) + b.amount
+    }
 
-    val totalBalanceAllBanks: Double
-        get() = bankSummaries.sumOf { it.currentBalance }
+    return banks.map { bank ->
+        BankSummary(
+            bank = bank,
+            totalIncome = incomeByBank[bank.id] ?: 0.0,
+            totalGeneralExpense = expenseByBank[bank.id] ?: 0.0,
+            totalBajarExpense = bajarByBank[bank.id] ?: 0.0,
+        )
+    }
 }
 
 class LedgerViewModel(
@@ -86,6 +100,14 @@ class LedgerViewModel(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
 
+    init {
+        viewModelScope.launch {
+            repository.asyncSyncErrors.collect { errMsg ->
+                _messages.tryEmit(errMsg)
+            }
+        }
+    }
+
     val sheetsConfig: StateFlow<SheetsSyncConfig> = sheetsRepo.configFlow
         .stateIn(
             scope = viewModelScope,
@@ -99,14 +121,19 @@ class LedgerViewModel(
         repository.observeMeals(currentUserId),
         repository.observeBajar(currentUserId),
     ) { banks, txs, meals, bajar ->
+        val summaries = computeBankSummaries(banks, txs, bajar)
+        val total = summaries.sumOf { it.currentBalance }
         LedgerDataBundle(
             banks = banks,
             transactions = txs,
             meals = meals,
-            bajar = bajar
+            bajar = bajar,
+            bankSummaries = summaries,
+            totalBalanceAllBanks = total,
         )
     }
         .map<LedgerDataBundle, UiState<LedgerDataBundle>> { UiState.Success(it) }
+        .flowOn(Dispatchers.Default)
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -166,7 +193,7 @@ class LedgerViewModel(
         openingBalance: Double,
         accentColorKey: String,
         onDone: () -> Unit = {},
-    ) = launchAction("Bank added") {
+    ) = launchInstantAction("Bank added") {
         repository.addBank(name, accountType, openingBalance, accentColorKey).map { Unit }.also {
             if (it.isSuccess) onDone()
         }
@@ -179,13 +206,13 @@ class LedgerViewModel(
         openingBalance: Double,
         accentColorKey: String,
         onDone: () -> Unit = {},
-    ) = launchAction("Bank updated") {
+    ) = launchInstantAction("Bank updated") {
         repository.updateBank(bankId, name, accountType, openingBalance, accentColorKey).also {
             if (it.isSuccess) onDone()
         }
     }
 
-    fun deleteBank(bankId: String) = launchAction("Bank deleted") {
+    fun deleteBank(bankId: String) = launchInstantAction("Bank deleted") {
         repository.deleteBank(bankId)
     }
 
@@ -199,7 +226,7 @@ class LedgerViewModel(
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchAction("${type.label} saved") {
+    ) = launchInstantAction("${type.label} saved") {
         repository.addTransaction(
             type = type,
             amount = amount,
@@ -225,7 +252,7 @@ class LedgerViewModel(
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchAction("Entry updated") {
+    ) = launchInstantAction("Entry updated") {
         repository.updateTransaction(
             transactionId = transactionId,
             type = type,
@@ -243,7 +270,7 @@ class LedgerViewModel(
         }
     }
 
-    fun deleteTransaction(transactionId: String) = launchAction("Entry deleted") {
+    fun deleteTransaction(transactionId: String) = launchInstantAction("Entry deleted") {
         repository.deleteTransaction(transactionId).also {
             if (it.isSuccess) triggerAutoSyncIfEnabled()
         }
@@ -258,7 +285,7 @@ class LedgerViewModel(
         dinner: Double,
         note: String?,
         onDone: () -> Unit = {},
-    ) = launchAction("Meal hishab saved") {
+    ) = launchInstantAction("Meal hishab saved") {
         repository.addMeal(dateEpochDay, breakfast, lunch, dinner, note).also {
             if (it.isSuccess) {
                 triggerAutoSyncIfEnabled()
@@ -275,7 +302,7 @@ class LedgerViewModel(
         dinner: Double,
         note: String?,
         onDone: () -> Unit = {},
-    ) = launchAction("Meal updated") {
+    ) = launchInstantAction("Meal updated") {
         repository.updateMeal(mealId, dateEpochDay, breakfast, lunch, dinner, note).also {
             if (it.isSuccess) {
                 triggerAutoSyncIfEnabled()
@@ -284,7 +311,7 @@ class LedgerViewModel(
         }
     }
 
-    fun deleteMeal(mealId: String) = launchAction("Meal deleted") {
+    fun deleteMeal(mealId: String) = launchInstantAction("Meal deleted") {
         repository.deleteMeal(mealId).also {
             if (it.isSuccess) triggerAutoSyncIfEnabled()
         }
@@ -299,7 +326,7 @@ class LedgerViewModel(
         quantityNote: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchAction("Bajar expense saved") {
+    ) = launchInstantAction("Bajar expense saved") {
         repository.addBajar(
             itemTitle = itemTitle,
             amount = amount,
@@ -323,7 +350,7 @@ class LedgerViewModel(
         quantityNote: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchAction("Bajar updated") {
+    ) = launchInstantAction("Bajar updated") {
         repository.updateBajar(
             bajarId = bajarId,
             itemTitle = itemTitle,
@@ -340,7 +367,7 @@ class LedgerViewModel(
         }
     }
 
-    fun deleteBajar(bajarId: String) = launchAction("Bajar deleted") {
+    fun deleteBajar(bajarId: String) = launchInstantAction("Bajar deleted") {
         repository.deleteBajar(bajarId).also {
             if (it.isSuccess) triggerAutoSyncIfEnabled()
         }
@@ -429,11 +456,9 @@ class LedgerViewModel(
         }
     }
 
-    private fun launchAction(successMsg: String, block: suspend () -> Result<Unit>) {
+    private fun launchInstantAction(successMsg: String, block: suspend () -> Result<Unit>) {
         viewModelScope.launch {
-            _isBusy.value = true
             val res = block()
-            _isBusy.value = false
             res.fold(
                 onSuccess = { _messages.tryEmit(successMsg) },
                 onFailure = { err -> _messages.tryEmit(err.message ?: "Operation failed") }

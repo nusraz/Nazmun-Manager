@@ -1,5 +1,6 @@
 package com.example.util
 
+import androidx.compose.runtime.Immutable
 import com.example.model.BajarLog
 import com.example.model.BankSummary
 import com.example.model.FinanceTransaction
@@ -7,7 +8,10 @@ import com.example.model.MealLog
 import com.example.model.ReportCategoryFilter
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
+import com.example.model.epochMillisFast
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import kotlin.math.abs
 
 enum class StatementEntryKind(val label: String) {
@@ -16,6 +20,7 @@ enum class StatementEntryKind(val label: String) {
     BAJAR("BAJAR")
 }
 
+@Immutable
 data class StatementLedgerRow(
     val id: String,
     val dateEpochDay: Long,
@@ -29,6 +34,7 @@ data class StatementLedgerRow(
     val runningNet: Double,
 )
 
+@Immutable
 data class CategoryBreakdownItem(
     val category: String,
     val totalAmount: Double,
@@ -37,6 +43,7 @@ data class CategoryBreakdownItem(
     val entries: List<StatementLedgerRow>,
 )
 
+@Immutable
 data class FinancialStatementData(
     val periodMode: ReportPeriodMode,
     val categoryFilter: ReportCategoryFilter = ReportCategoryFilter.ALL,
@@ -66,6 +73,10 @@ data class FinancialStatementData(
 
 object StatementBuilder {
 
+    private val pdfAmountFmtLocal = ThreadLocal.withInitial {
+        DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US))
+    }
+
     fun build(
         periodMode: ReportPeriodMode,
         periodTitle: String,
@@ -76,54 +87,59 @@ object StatementBuilder {
         bankSummaries: List<BankSummary>,
         categoryFilter: ReportCategoryFilter = ReportCategoryFilter.ALL,
     ): FinancialStatementData {
-        val totalIncome = transactions
-            .filter { it.type == TransactionType.INCOME.name }
-            .sumOf { it.amount }
-        val totalGeneralExpense = transactions
-            .filter { it.type == TransactionType.EXPENSE.name }
-            .sumOf { it.amount }
-        val totalBajarExpense = bajar.sumOf { it.amount }
+        var totalIncome = 0.0
+        var totalGeneralExpense = 0.0
+        var totalBajarExpense = 0.0
+        var totalMeals = 0.0
+
+        val combinedUnsorted = ArrayList<RawStatementItem>(transactions.size + bajar.size)
+        transactions.forEach { tx ->
+            val isIncome = tx.type == TransactionType.INCOME.name
+            if (isIncome) {
+                totalIncome += tx.amount
+            } else {
+                totalGeneralExpense += tx.amount
+            }
+            combinedUnsorted.add(
+                RawStatementItem(
+                    id = "tx_${tx.id}",
+                    dateEpochDay = tx.dateEpochDay,
+                    sortPriority = if (isIncome) 0 else 1,
+                    createdMillis = tx.createdAt.epochMillisFast,
+                    kind = if (isIncome) StatementEntryKind.INCOME else StatementEntryKind.EXPENSE,
+                    particulars = tx.category.ifBlank { if (isIncome) "Income" else "Expense" },
+                    details = tx.note?.trim().orEmpty(),
+                    bankName = tx.bankName.ifBlank { "-" },
+                    debit = if (isIncome) 0.0 else tx.amount,
+                    credit = if (isIncome) tx.amount else 0.0
+                )
+            )
+        }
+        bajar.forEach { b ->
+            totalBajarExpense += b.amount
+            combinedUnsorted.add(
+                RawStatementItem(
+                    id = "bj_${b.id}",
+                    dateEpochDay = b.dateEpochDay,
+                    sortPriority = 2,
+                    createdMillis = b.createdAt.epochMillisFast,
+                    kind = StatementEntryKind.BAJAR,
+                    particulars = b.itemTitle.ifBlank { "Bajar Item" },
+                    details = b.quantityNote?.trim().orEmpty(),
+                    bankName = b.bankName.ifBlank { "-" },
+                    debit = b.amount,
+                    credit = 0.0
+                )
+            )
+        }
+        meals.forEach { totalMeals += it.totalMeals }
+
         val totalOutflow = totalGeneralExpense + totalBajarExpense
         val netCashflow = totalIncome - totalOutflow
-        val totalMeals = meals.sumOf { it.totalMeals }
         val mealRate = if (totalMeals > 0.0) totalBajarExpense / totalMeals else 0.0
         val totalBankBalance = bankSummaries.sumOf { it.currentBalance }
 
-        val combinedUnsorted = buildList {
-            transactions.forEach { tx ->
-                val isIncome = tx.type == TransactionType.INCOME.name
-                add(
-                    RawStatementItem(
-                        id = "tx_${tx.id}",
-                        dateEpochDay = tx.dateEpochDay,
-                        sortPriority = if (isIncome) 0 else 1,
-                        createdMillis = tx.createdAt?.toDate()?.time ?: 0L,
-                        kind = if (isIncome) StatementEntryKind.INCOME else StatementEntryKind.EXPENSE,
-                        particulars = tx.category.ifBlank { if (isIncome) "Income" else "Expense" },
-                        details = tx.note?.trim().orEmpty(),
-                        bankName = tx.bankName.ifBlank { "-" },
-                        debit = if (isIncome) 0.0 else tx.amount,
-                        credit = if (isIncome) tx.amount else 0.0
-                    )
-                )
-            }
-            bajar.forEach { b ->
-                add(
-                    RawStatementItem(
-                        id = "bj_${b.id}",
-                        dateEpochDay = b.dateEpochDay,
-                        sortPriority = 2,
-                        createdMillis = b.createdAt?.toDate()?.time ?: 0L,
-                        kind = StatementEntryKind.BAJAR,
-                        particulars = b.itemTitle.ifBlank { "Bajar Item" },
-                        details = b.quantityNote?.trim().orEmpty(),
-                        bankName = b.bankName.ifBlank { "-" },
-                        debit = b.amount,
-                        credit = 0.0
-                    )
-                )
-            }
-        }.sortedWith(
+        combinedUnsorted.sortWith(
             compareBy<RawStatementItem>(
                 { it.dateEpochDay },
                 { it.createdMillis },
@@ -133,12 +149,16 @@ object StatementBuilder {
         )
 
         var running = 0.0
+        val dateLabelCache = HashMap<Long, String>()
         val chronologicalRows = combinedUnsorted.map { item ->
             running += item.credit - item.debit
+            val dateLabel = dateLabelCache.getOrPut(item.dateEpochDay) {
+                DateUtils.epochDayToDisplayDate(item.dateEpochDay)
+            }
             StatementLedgerRow(
                 id = item.id,
                 dateEpochDay = item.dateEpochDay,
-                dateLabel = DateUtils.epochDayToDisplayDate(item.dateEpochDay),
+                dateLabel = dateLabel,
                 kind = item.kind,
                 particulars = item.particulars,
                 details = item.details,
@@ -182,7 +202,7 @@ object StatementBuilder {
 
         val sortedMeals = meals.sortedWith(
             compareByDescending<MealLog> { it.dateEpochDay }
-                .thenByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                .thenByDescending { it.createdAt.epochMillisFast }
                 .thenByDescending { it.id }
         )
 
@@ -207,8 +227,7 @@ object StatementBuilder {
     }
 
     fun formatPdfAmount(amount: Double, showSign: Boolean = false): String {
-        val df = DecimalFormat("#,##0.##")
-        val formatted = df.format(abs(amount))
+        val formatted = pdfAmountFmtLocal.get()!!.format(abs(amount))
         return when {
             amount < 0 -> "-Tk $formatted"
             showSign && amount > 0 -> "+Tk $formatted"

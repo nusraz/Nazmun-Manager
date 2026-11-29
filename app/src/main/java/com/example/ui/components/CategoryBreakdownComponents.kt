@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +58,7 @@ fun OutflowCategoryCard(
     val isBajar = item.category == "Bajar (Grocery)"
     val accent = if (isBajar) BajarAmber else ExpenseCoral
     val trackBg = if (isBajar) BajarAmberBg else ExpenseCoralBg
-    val shareText = String.format(Locale.US, "%.1f%%", item.sharePercent)
+    val shareText = remember(item.sharePercent) { String.format(Locale.US, "%.1f%%", item.sharePercent) }
     val countLabel = if (item.entryCount == 1) "1 entry" else "${item.entryCount} entries"
 
     Surface(

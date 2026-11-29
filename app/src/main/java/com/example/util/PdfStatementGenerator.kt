@@ -119,7 +119,15 @@ object PdfStatementGenerator {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Share PDF Statement"))
+        try {
+            context.startActivity(Intent.createChooser(shareIntent, "Share PDF Statement"))
+        } catch (_: ActivityNotFoundException) {
+            android.widget.Toast.makeText(
+                context,
+                "No compatible app found to share PDF",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     private fun renderInternal(
@@ -227,6 +235,33 @@ object PdfStatementGenerator {
             color = INK_PRIMARY
             textSize = 8.4f
         }
+        private val bannerSubPaint = Paint(mutedPaint).apply {
+            color = Color.rgb(218, 240, 231)
+            textSize = 9.2f
+        }
+        private val bannerRightTitlePaint = Paint(bodyBoldPaint).apply {
+            color = Color.WHITE
+            textSize = 10.5f
+            textAlign = Paint.Align.RIGHT
+        }
+        private val bannerRightMetaPaint = Paint(bannerSubPaint).apply {
+            textAlign = Paint.Align.RIGHT
+            textSize = 8.4f
+        }
+        private val kpiLabelPaint = Paint(mutedPaint).apply {
+            textSize = 7.3f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        private val kpiValPaint = Paint(monoBoldPaint).apply {
+            textSize = 10f
+        }
+        private val tagPaint = Paint(bodyBoldPaint).apply {
+            textSize = 7.4f
+        }
+        private val ellipsisWidthCache = HashMap<Paint, Float>(16)
+
+        private fun ellipsisWidth(paint: Paint): Float =
+            ellipsisWidthCache.getOrPut(paint) { paint.measureText("...") }
 
         fun startFirstPage() {
             pageNumber = 1
@@ -316,38 +351,24 @@ object PdfStatementGenerator {
                 titlePaint.textAlign = Paint.Align.LEFT
                 c.drawText("NAZMUN MANAGER", MARGIN_X + 16f, y + 28f, titlePaint)
 
-                val subWhite = Paint(mutedPaint).apply {
-                    color = Color.rgb(218, 240, 231)
-                    textSize = 9.2f
-                }
-                c.drawText("Personal Finance, Multi-Bank, Meal & Bajar Statement", MARGIN_X + 16f, y + 44f, subWhite)
+                c.drawText("Personal Finance, Multi-Bank, Meal & Bajar Statement", MARGIN_X + 16f, y + 44f, bannerSubPaint)
                 c.drawText(
-                    "Account Holder: ${fitText(statement.accountHolder, subWhite, 250f)}",
+                    "Account Holder: ${fitText(statement.accountHolder, bannerSubPaint, 250f)}",
                     MARGIN_X + 16f,
                     y + 62f,
-                    subWhite
+                    bannerSubPaint
                 )
 
-                // Right column metadata inside banner
-                val rightTitle = Paint(bodyBoldPaint).apply {
-                    color = Color.WHITE
-                    textSize = 10.5f
-                    textAlign = Paint.Align.RIGHT
-                }
-                val rightMeta = Paint(subWhite).apply {
-                    textAlign = Paint.Align.RIGHT
-                    textSize = 8.4f
-                }
                 val rightX = PAGE_WIDTH - MARGIN_X - 16f
-                c.drawText(statement.categoryFilter.statementTitle.uppercase(), rightX, y + 26f, rightTitle)
+                c.drawText(statement.categoryFilter.statementTitle.uppercase(), rightX, y + 26f, bannerRightTitlePaint)
                 c.drawText(
-                    fitText("${statement.periodMode.statementLabel}: ${statement.periodTitle}", rightMeta, 220f),
+                    fitText("${statement.periodMode.statementLabel}: ${statement.periodTitle}", bannerRightMetaPaint, 220f),
                     rightX,
                     y + 42f,
-                    rightMeta
+                    bannerRightMetaPaint
                 )
-                c.drawText("Generated: $generatedAt", rightX, y + 56f, rightMeta)
-                c.drawText("Currency: BDT (Tk)", rightX, y + 69f, rightMeta)
+                c.drawText("Generated: $generatedAt", rightX, y + 56f, bannerRightMetaPaint)
+                c.drawText("Currency: BDT (Tk)", rightX, y + 69f, bannerRightMetaPaint)
             }
             y += bannerHeight + 14f
         }
@@ -436,16 +457,9 @@ object PdfStatementGenerator {
             valueColor: Int,
         ) {
             val left = MARGIN_X + colW * colIndex + 10f
-            val labelPaint = Paint(mutedPaint).apply {
-                textSize = 7.3f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            }
-            val valPaint = Paint(monoBoldPaint).apply {
-                color = valueColor
-                textSize = 10f
-            }
-            c.drawText(label, left, rowTop + 18f, labelPaint)
-            c.drawText(fitText(value, valPaint, colW - 18f), left, rowTop + 36f, valPaint)
+            kpiValPaint.color = valueColor
+            c.drawText(label, left, rowTop + 18f, kpiLabelPaint)
+            c.drawText(fitText(value, kpiValPaint, colW - 18f), left, rowTop + 36f, kpiValPaint)
         }
 
         fun drawBankBalancesSection(sectionIndex: Int = 1) {
@@ -566,13 +580,10 @@ object PdfStatementGenerator {
 
                     // Col 1: Tag + Particulars + optional detail line
                     val tagLabel = "[${row.kind.label}] "
-                    val tagPaint = Paint(bodyBoldPaint).apply {
-                        textSize = 7.4f
-                        color = when (row.kind) {
-                            StatementEntryKind.INCOME -> INCOME_GREEN
-                            StatementEntryKind.EXPENSE -> EXPENSE_RED
-                            StatementEntryKind.BAJAR -> BAJAR_AMBER
-                        }
+                    tagPaint.color = when (row.kind) {
+                        StatementEntryKind.INCOME -> INCOME_GREEN
+                        StatementEntryKind.EXPENSE -> EXPENSE_RED
+                        StatementEntryKind.BAJAR -> BAJAR_AMBER
                     }
                     val tagWidth = tagPaint.measureText(tagLabel)
                     c.drawText(tagLabel, colX + 4f, y + 13f, tagPaint)
@@ -873,14 +884,11 @@ object PdfStatementGenerator {
         private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
             if (maxWidth <= 4f || text.isEmpty()) return ""
             if (paint.measureText(text) <= maxWidth) return text
-            val ellipsis = "..."
-            val ellipsisW = paint.measureText(ellipsis)
-            if (ellipsisW >= maxWidth) return ""
-            var end = text.length
-            while (end > 0 && paint.measureText(text, 0, end) + ellipsisW > maxWidth) {
-                end--
-            }
-            return text.substring(0, end) + ellipsis
+            val ellipsisW = ellipsisWidth(paint)
+            val avail = maxWidth - ellipsisW
+            if (avail <= 0f) return ""
+            val end = paint.breakText(text, true, avail, null)
+            return if (end <= 0) "" else text.substring(0, end) + "..."
         }
     }
 }

@@ -2,6 +2,7 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -43,13 +45,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -59,10 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.LedgerRepository
 import com.example.model.UiState
@@ -84,6 +86,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private data class NavDestination(
@@ -178,24 +181,32 @@ private fun HisabKhataMain(
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
+        var activeSnackbarJob: Job? = null
         viewModel.messages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+            activeSnackbarJob?.cancel()
+            snackbarHostState.currentSnackbarData?.dismiss()
+            activeSnackbarJob = launch {
+                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            }
         }
     }
 
-    val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: "dashboard"
+    var currentRoute by rememberSaveable { mutableStateOf("dashboard") }
+    val visitedTabs = remember { mutableStateMapOf("dashboard" to true) }
 
     var pendingEntryTab by remember { mutableStateOf(EntryTab.INCOME_EXPENSE) }
+    var entryTabNonce by remember { mutableIntStateOf(0) }
     var showSheetsDialog by remember { mutableStateOf(false) }
 
-    val navigateTo: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.startDestinationId) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+    val navigateTo: (String) -> Unit = remember {
+        { route ->
+            visitedTabs[route] = true
+            currentRoute = route
         }
+    }
+
+    BackHandler(enabled = currentRoute != "dashboard" && !showSheetsDialog) {
+        currentRoute = "dashboard"
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -297,90 +308,147 @@ private fun HisabKhataMain(
                             }
                             is UiState.Success -> {
                                 val bundle = state.data
-                                NavHost(
-                                    navController = navController,
-                                    startDestination = "dashboard"
-                                ) {
-                                    composable("dashboard") {
-                                        DashboardScreen(
+                                val onPrevMonth = remember(viewModel) { { viewModel.shiftMonth(-1) } }
+                                val onNextMonth = remember(viewModel) { { viewModel.shiftMonth(1) } }
+                                val onAddBank = remember(viewModel) {
+                                    { n: String, t: com.example.model.BankAccountType, bal: Double, c: String ->
+                                        viewModel.addBank(n, t, bal, c)
+                                    }
+                                }
+                                val onUpdateBank = remember(viewModel) {
+                                    { id: String, n: String, t: com.example.model.BankAccountType, bal: Double, c: String ->
+                                        viewModel.updateBank(id, n, t, bal, c)
+                                    }
+                                }
+                                val onOpenEntry = remember(navigateTo) {
+                                    {
+                                        pendingEntryTab = EntryTab.INCOME_EXPENSE
+                                        entryTabNonce++
+                                        navigateTo("entry")
+                                    }
+                                }
+                                val onOpenMeals = remember(navigateTo) { { navigateTo("meals") } }
+                                val onQuickAddMeal = remember(navigateTo) {
+                                    {
+                                        pendingEntryTab = EntryTab.MEAL
+                                        entryTabNonce++
+                                        navigateTo("entry")
+                                    }
+                                }
+                                val onQuickAddBajar = remember(navigateTo) {
+                                    {
+                                        pendingEntryTab = EntryTab.BAJAR
+                                        entryTabNonce++
+                                        navigateTo("entry")
+                                    }
+                                }
+                                val onOpenSheetsDialog = remember { { showSheetsDialog = true } }
+                                val onSignOut = remember(credentialManager, scope, onSignedOut) {
+                                    { signOutUser(credentialManager, scope, onSignedOut) }
+                                }
+                                val onSaveTx = remember(viewModel) {
+                                    { type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount, note: String?, day: Long, done: () -> Unit ->
+                                        viewModel.addTransaction(type, amt, cat, bank, note, day, done)
+                                    }
+                                }
+                                val onSaveMeal = remember(viewModel) {
+                                    { day: Long, b: Double, l: Double, d: Double, note: String?, done: () -> Unit ->
+                                        viewModel.addMeal(day, b, l, d, note, done)
+                                    }
+                                }
+                                val onSaveBajar = remember(viewModel) {
+                                    { title: String, amt: Double, bank: com.example.model.BankAccount, qty: String?, day: Long, done: () -> Unit ->
+                                        viewModel.addBajar(title, amt, bank, qty, day, done)
+                                    }
+                                }
+                                val onDeleteBank = remember(viewModel) { { id: String -> viewModel.deleteBank(id) } }
+                                val onUpdateTx = remember(viewModel) {
+                                    { id: String, type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount, note: String?, day: Long ->
+                                        viewModel.updateTransaction(id, type, amt, cat, bank, note, day)
+                                    }
+                                }
+                                val onDeleteTx = remember(viewModel) { { id: String -> viewModel.deleteTransaction(id) } }
+                                val onUpdateMeal = remember(viewModel) {
+                                    { id: String, day: Long, b: Double, l: Double, d: Double, note: String? ->
+                                        viewModel.updateMeal(id, day, b, l, d, note)
+                                    }
+                                }
+                                val onDeleteMeal = remember(viewModel) { { id: String -> viewModel.deleteMeal(id) } }
+                                val onUpdateBajar = remember(viewModel) {
+                                    { id: String, title: String, amt: Double, bank: com.example.model.BankAccount, qty: String?, day: Long ->
+                                        viewModel.updateBajar(id, title, amt, bank, qty, day)
+                                    }
+                                }
+                                val onDeleteBajar = remember(viewModel) { { id: String -> viewModel.deleteBajar(id) } }
+                                val onSelectEpochDay = remember(viewModel) { { d: Long -> viewModel.setEpochDay(d) } }
+                                val onShiftYear = remember(viewModel) { { delta: Int -> viewModel.shiftYear(delta) } }
+                                val onSelectRangeStart = remember(viewModel) { { d: Long -> viewModel.setRangeStartEpochDay(d) } }
+                                val onSelectRangeEnd = remember(viewModel) { { d: Long -> viewModel.setRangeEndEpochDay(d) } }
+                                val onApplyPresetRange = remember(viewModel) { { start: Long, end: Long -> viewModel.setDateRange(start, end) } }
+                                val onShowMessage = remember(scope, snackbarHostState) {
+                                    { msg: String ->
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                                        }
+                                        Unit
+                                    }
+                                }
+
+                                KeepAliveTabHost(
+                                    currentRoute = currentRoute,
+                                    visitedRoutes = visitedTabs,
+                                ) { route ->
+                                    when (route) {
+                                        "dashboard" -> DashboardScreen(
                                             bundle = bundle,
                                             selectedYearMonth = selectedYearMonth,
                                             userName = userName,
                                             hasSheetsConfigured = sheetsConfig.webAppUrl.isNotBlank(),
-                                            onPrevMonth = { viewModel.shiftMonth(-1) },
-                                            onNextMonth = { viewModel.shiftMonth(1) },
-                                            onAddBank = { n, t, bal, c -> viewModel.addBank(n, t, bal, c) },
-                                            onUpdateBank = { id, n, t, bal, c -> viewModel.updateBank(id, n, t, bal, c) },
-                                            onOpenEntry = {
-                                                pendingEntryTab = EntryTab.INCOME_EXPENSE
-                                                navigateTo("entry")
-                                            },
-                                            onOpenMeals = { navigateTo("meals") },
-                                            onOpenSheetsDialog = { showSheetsDialog = true },
-                                            onSignOut = {
-                                                signOutUser(credentialManager, scope, onSignedOut)
-                                            }
+                                            onPrevMonth = onPrevMonth,
+                                            onNextMonth = onNextMonth,
+                                            onAddBank = onAddBank,
+                                            onUpdateBank = onUpdateBank,
+                                            onOpenEntry = onOpenEntry,
+                                            onOpenMeals = onOpenMeals,
+                                            onOpenSheetsDialog = onOpenSheetsDialog,
+                                            onSignOut = onSignOut
                                         )
-                                    }
 
-                                    composable("entry") {
-                                        EntryScreen(
+                                        "entry" -> EntryScreen(
                                             bundle = bundle,
                                             isBusy = isBusy,
                                             initialTab = pendingEntryTab,
-                                            onAddBank = { n, t, bal, c -> viewModel.addBank(n, t, bal, c) },
-                                            onSaveTransaction = { type, amt, cat, bank, note, day, done ->
-                                                viewModel.addTransaction(type, amt, cat, bank, note, day, done)
-                                            },
-                                            onSaveMeal = { day, b, l, d, note, done ->
-                                                viewModel.addMeal(day, b, l, d, note, done)
-                                            },
-                                            onSaveBajar = { title, amt, bank, qty, day, done ->
-                                                viewModel.addBajar(title, amt, bank, qty, day, done)
-                                            }
+                                            entryTabNonce = entryTabNonce,
+                                            onAddBank = onAddBank,
+                                            onSaveTransaction = onSaveTx,
+                                            onSaveMeal = onSaveMeal,
+                                            onSaveBajar = onSaveBajar
                                         )
-                                    }
 
-                                    composable("meals") {
-                                        MealBajarScreen(
+                                        "meals" -> MealBajarScreen(
                                             bundle = bundle,
                                             selectedYearMonth = selectedYearMonth,
-                                            onPrevMonth = { viewModel.shiftMonth(-1) },
-                                            onNextMonth = { viewModel.shiftMonth(1) },
-                                            onQuickAddMeal = {
-                                                pendingEntryTab = EntryTab.MEAL
-                                                navigateTo("entry")
-                                            },
-                                            onQuickAddBajar = {
-                                                pendingEntryTab = EntryTab.BAJAR
-                                                navigateTo("entry")
-                                            }
+                                            onPrevMonth = onPrevMonth,
+                                            onNextMonth = onNextMonth,
+                                            onQuickAddMeal = onQuickAddMeal,
+                                            onQuickAddBajar = onQuickAddBajar
                                         )
-                                    }
 
-                                    composable("modify") {
-                                        ModifyScreen(
+                                        "modify" -> ModifyScreen(
                                             bundle = bundle,
-                                            onAddBank = { n, t, bal, c -> viewModel.addBank(n, t, bal, c) },
-                                            onUpdateBank = { id, n, t, bal, c -> viewModel.updateBank(id, n, t, bal, c) },
-                                            onDeleteBank = { id -> viewModel.deleteBank(id) },
-                                            onUpdateTransaction = { id, type, amt, cat, bank, note, day ->
-                                                viewModel.updateTransaction(id, type, amt, cat, bank, note, day)
-                                            },
-                                            onDeleteTransaction = { id -> viewModel.deleteTransaction(id) },
-                                            onUpdateMeal = { id, day, b, l, d, note ->
-                                                viewModel.updateMeal(id, day, b, l, d, note)
-                                            },
-                                            onDeleteMeal = { id -> viewModel.deleteMeal(id) },
-                                            onUpdateBajar = { id, title, amt, bank, qty, day ->
-                                                viewModel.updateBajar(id, title, amt, bank, qty, day)
-                                            },
-                                            onDeleteBajar = { id -> viewModel.deleteBajar(id) }
+                                            onAddBank = onAddBank,
+                                            onUpdateBank = onUpdateBank,
+                                            onDeleteBank = onDeleteBank,
+                                            onUpdateTransaction = onUpdateTx,
+                                            onDeleteTransaction = onDeleteTx,
+                                            onUpdateMeal = onUpdateMeal,
+                                            onDeleteMeal = onDeleteMeal,
+                                            onUpdateBajar = onUpdateBajar,
+                                            onDeleteBajar = onDeleteBajar
                                         )
-                                    }
 
-                                    composable("reports") {
-                                        ReportsScreen(
+                                        "reports" -> ReportsScreen(
                                             bundle = bundle,
                                             selectedEpochDay = selectedEpochDay,
                                             selectedYearMonth = selectedYearMonth,
@@ -388,17 +456,15 @@ private fun HisabKhataMain(
                                             rangeStartEpochDay = rangeStartEpochDay,
                                             rangeEndEpochDay = rangeEndEpochDay,
                                             userName = userName,
-                                            onSelectEpochDay = { viewModel.setEpochDay(it) },
-                                            onPrevMonth = { viewModel.shiftMonth(-1) },
-                                            onNextMonth = { viewModel.shiftMonth(1) },
-                                            onShiftYear = { viewModel.shiftYear(it) },
-                                            onSelectRangeStart = { viewModel.setRangeStartEpochDay(it) },
-                                            onSelectRangeEnd = { viewModel.setRangeEndEpochDay(it) },
-                                            onApplyPresetRange = { start, end -> viewModel.setDateRange(start, end) },
-                                            onOpenSheetsDialog = { showSheetsDialog = true },
-                                            onShowMessage = { msg ->
-                                                scope.launch { snackbarHostState.showSnackbar(msg) }
-                                            }
+                                            onSelectEpochDay = onSelectEpochDay,
+                                            onPrevMonth = onPrevMonth,
+                                            onNextMonth = onNextMonth,
+                                            onShiftYear = onShiftYear,
+                                            onSelectRangeStart = onSelectRangeStart,
+                                            onSelectRangeEnd = onSelectRangeEnd,
+                                            onApplyPresetRange = onApplyPresetRange,
+                                            onOpenSheetsDialog = onOpenSheetsDialog,
+                                            onShowMessage = onShowMessage
                                         )
                                     }
                                 }
@@ -428,6 +494,36 @@ private fun HisabKhataMain(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun KeepAliveTabHost(
+    currentRoute: String,
+    visitedRoutes: Map<String, Boolean>,
+    content: @Composable (route: String) -> Unit,
+) {
+    val mountedRoutes = APP_DESTINATIONS
+        .map { it.route }
+        .filter { visitedRoutes[it] == true || it == currentRoute }
+    val activeIndex = mountedRoutes.indexOf(currentRoute).coerceAtLeast(0)
+
+    Layout(
+        content = {
+            mountedRoutes.forEach { route ->
+                key(route) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        content(route)
+                    }
+                }
+            }
+        }
+    ) { measurables, constraints ->
+        val activeMeasurable = measurables.getOrNull(activeIndex)
+        val placeable = activeMeasurable?.measure(constraints)
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeable?.place(0, 0)
         }
     }
 }

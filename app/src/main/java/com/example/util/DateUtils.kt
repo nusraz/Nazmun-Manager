@@ -1,6 +1,7 @@
 package com.example.util
 
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -10,6 +11,46 @@ import kotlin.math.abs
 
 object DateUtils {
     private const val MILLIS_PER_DAY = 86_400_000L
+    private val UTC_TZ: TimeZone = TimeZone.getTimeZone("UTC")
+
+    private val utcCalendarLocal = ThreadLocal.withInitial {
+        Calendar.getInstance(UTC_TZ)
+    }
+
+    private val displayDateFmtLocal = ThreadLocal.withInitial {
+        SimpleDateFormat("dd MMM yyyy", Locale.US).apply { timeZone = UTC_TZ }
+    }
+
+    private val shortDateFmtLocal = ThreadLocal.withInitial {
+        SimpleDateFormat("dd MMM", Locale.US).apply { timeZone = UTC_TZ }
+    }
+
+    private val isoDateFmtLocal = ThreadLocal.withInitial {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = UTC_TZ
+            isLenient = false
+        }
+    }
+
+    private val monthYearFmtLocal = ThreadLocal.withInitial {
+        SimpleDateFormat("MMMM yyyy", Locale.US).apply { timeZone = UTC_TZ }
+    }
+
+    private val moneyFmtLocal = ThreadLocal.withInitial {
+        DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US))
+    }
+
+    private val mealFmtLocal = ThreadLocal.withInitial {
+        DecimalFormat("#,##0.#", DecimalFormatSymbols.getInstance(Locale.US))
+    }
+
+    private val reusableDateLocal = ThreadLocal.withInitial { Date(0L) }
+
+    private fun formatEpochDay(epochDay: Long, formatter: SimpleDateFormat): String {
+        val d = reusableDateLocal.get()!!
+        d.time = epochDay * MILLIS_PER_DAY
+        return formatter.format(d)
+    }
 
     fun todayEpochDay(): Long {
         val cal = Calendar.getInstance()
@@ -30,7 +71,7 @@ object DateUtils {
     }
 
     fun calendarToEpochDay(year: Int, monthZeroBased: Int, dayOfMonth: Int): Long {
-        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        val utc = utcCalendarLocal.get()!!.apply {
             clear()
             set(year, monthZeroBased, dayOfMonth, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
@@ -46,50 +87,45 @@ object DateUtils {
         return epochDay * MILLIS_PER_DAY
     }
 
+    private fun formatYearMonth(year: Int, monthOneBased: Int): String {
+        val sb = StringBuilder(7)
+        if (year < 1000) {
+            if (year < 10) sb.append("000")
+            else if (year < 100) sb.append("00")
+            else sb.append('0')
+        }
+        sb.append(year).append('-')
+        if (monthOneBased < 10) sb.append('0')
+        sb.append(monthOneBased)
+        return sb.toString()
+    }
+
     fun epochDayToYearMonth(epochDay: Long): String {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        val cal = utcCalendarLocal.get()!!.apply {
             timeInMillis = epochDay * MILLIS_PER_DAY
         }
-        val y = cal.get(Calendar.YEAR)
-        val m = cal.get(Calendar.MONTH) + 1
-        return String.format(Locale.US, "%04d-%02d", y, m)
+        return formatYearMonth(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
     fun epochDayToYear(epochDay: Long): Long {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        val cal = utcCalendarLocal.get()!!.apply {
             timeInMillis = epochDay * MILLIS_PER_DAY
         }
         return cal.get(Calendar.YEAR).toLong()
     }
 
-    fun epochDayToDisplayDate(epochDay: Long): String {
-        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return fmt.format(Date(epochDay * MILLIS_PER_DAY))
-    }
+    fun epochDayToDisplayDate(epochDay: Long): String =
+        formatEpochDay(epochDay, displayDateFmtLocal.get()!!)
 
-    fun epochDayToShortDate(epochDay: Long): String {
-        val fmt = SimpleDateFormat("dd MMM", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return fmt.format(Date(epochDay * MILLIS_PER_DAY))
-    }
+    fun epochDayToShortDate(epochDay: Long): String =
+        formatEpochDay(epochDay, shortDateFmtLocal.get()!!)
 
-    fun epochDayToIsoDate(epochDay: Long): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return fmt.format(Date(epochDay * MILLIS_PER_DAY))
-    }
+    fun epochDayToIsoDate(epochDay: Long): String =
+        formatEpochDay(epochDay, isoDateFmtLocal.get()!!)
 
     fun isoDateToEpochDay(iso: String): Long? {
         return try {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-                isLenient = false
-            }
-            val date = fmt.parse(iso.trim()) ?: return null
+            val date = isoDateFmtLocal.get()!!.parse(iso.trim()) ?: return null
             date.time / MILLIS_PER_DAY
         } catch (_: Exception) {
             null
@@ -101,39 +137,31 @@ object DateUtils {
     fun currentYear(): Long = epochDayToYear(todayEpochDay())
 
     fun shiftYearMonth(yearMonth: String, deltaMonths: Int): String {
-        val parts = yearMonth.split("-")
-        val y = parts.getOrNull(0)?.toIntOrNull() ?: currentYear().toInt()
-        val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        val dashIdx = yearMonth.indexOf('-')
+        val y = if (dashIdx > 0) yearMonth.substring(0, dashIdx).toIntOrNull() ?: currentYear().toInt() else currentYear().toInt()
+        val m = if (dashIdx in 1 until yearMonth.length - 1) (yearMonth.substring(dashIdx + 1).toIntOrNull() ?: 1) - 1 else 0
+        val cal = utcCalendarLocal.get()!!.apply {
             clear()
             set(y, m, 1)
             add(Calendar.MONTH, deltaMonths)
         }
-        return String.format(
-            Locale.US,
-            "%04d-%02d",
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH) + 1
-        )
+        return formatYearMonth(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
     fun yearMonthToDisplay(yearMonth: String): String {
-        val parts = yearMonth.split("-")
-        val y = parts.getOrNull(0)?.toIntOrNull() ?: return yearMonth
-        val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        val dashIdx = yearMonth.indexOf('-')
+        if (dashIdx <= 0 || dashIdx >= yearMonth.length - 1) return yearMonth
+        val y = yearMonth.substring(0, dashIdx).toIntOrNull() ?: return yearMonth
+        val m = (yearMonth.substring(dashIdx + 1).toIntOrNull() ?: 1) - 1
+        val cal = utcCalendarLocal.get()!!.apply {
             clear()
             set(y, m, 1)
         }
-        val fmt = SimpleDateFormat("MMMM yyyy", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return fmt.format(cal.time)
+        return monthYearFmtLocal.get()!!.format(cal.time)
     }
 
     fun formatMoney(amount: Double, showSign: Boolean = false): String {
-        val df = DecimalFormat("#,##0.##")
-        val absFormatted = df.format(abs(amount))
+        val absFormatted = moneyFmtLocal.get()!!.format(abs(amount))
         return when {
             amount < 0 -> "-৳ $absFormatted"
             showSign && amount > 0 -> "+৳ $absFormatted"
@@ -142,7 +170,6 @@ object DateUtils {
     }
 
     fun formatMealCount(count: Double): String {
-        val df = DecimalFormat("#,##0.#")
-        return df.format(count)
+        return mealFmtLocal.get()!!.format(count)
     }
 }

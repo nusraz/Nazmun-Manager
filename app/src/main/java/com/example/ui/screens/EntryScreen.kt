@@ -73,18 +73,22 @@ enum class EntryTab(val label: String) {
     BAJAR("Bajar")
 }
 
+private val INCOME_CATEGORIES = listOf("Salary", "Business", "Freelance", "Tuition", "Bonus", "Gift", "Other")
+private val EXPENSE_CATEGORIES = listOf("Rent", "Transport", "Bills", "Food", "Shopping", "Medical", "Education", "Family", "Other")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntryScreen(
     bundle: LedgerDataBundle,
     isBusy: Boolean,
     initialTab: EntryTab = EntryTab.INCOME_EXPENSE,
+    entryTabNonce: Int = 0,
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
     onSaveTransaction: (TransactionType, Double, String, BankAccount, String?, Long, () -> Unit) -> Unit,
     onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
     onSaveBajar: (String, Double, BankAccount, String?, Long, () -> Unit) -> Unit,
 ) {
-    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
+    var activeTab by remember(initialTab, entryTabNonce) { mutableStateOf(initialTab) }
     var showAddBankDialog by remember { mutableStateOf(false) }
 
     // Shared selected bank ID across Income/Expense & Bajar
@@ -103,9 +107,6 @@ fun EntryScreen(
     var txNote by remember { mutableStateOf("") }
     var txEpochDay by remember { mutableLongStateOf(DateUtils.todayEpochDay()) }
     var txError by remember { mutableStateOf<String?>(null) }
-
-    val incomeCategories = listOf("Salary", "Business", "Freelance", "Tuition", "Bonus", "Gift", "Other")
-    val expenseCategories = listOf("Rent", "Transport", "Bills", "Food", "Shopping", "Medical", "Education", "Family", "Other")
 
     // Meal states
     var mealEpochDay by remember { mutableLongStateOf(DateUtils.todayEpochDay()) }
@@ -246,7 +247,7 @@ fun EntryScreen(
                             }
 
                             Text("Category", style = MaterialTheme.typography.titleSmall)
-                            val cats = if (txType == TransactionType.INCOME) incomeCategories else expenseCategories
+                            val cats = if (txType == TransactionType.INCOME) INCOME_CATEGORIES else EXPENSE_CATEGORIES
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)

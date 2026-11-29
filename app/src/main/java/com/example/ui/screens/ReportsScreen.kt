@@ -40,6 +40,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.BajarLog
+import com.example.model.FinanceTransaction
+import com.example.model.MealLog
 import com.example.model.ReportCategoryFilter
 import com.example.model.ReportPeriodMode
 import com.example.ui.components.CategoryDetailsBottomSheet
@@ -73,6 +77,7 @@ import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MealTeal
 import com.example.util.CategoryBreakdownItem
 import com.example.util.DateUtils
+import com.example.util.FinancialStatementData
 import com.example.util.PdfStatementGenerator
 import com.example.util.ReportExporter
 import com.example.util.StatementBuilder
@@ -81,6 +86,68 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+@Immutable
+private data class ComputedReportState(
+    val filteredTx: List<FinanceTransaction>,
+    val filteredBajar: List<BajarLog>,
+    val filteredMeals: List<MealLog>,
+    val statement: FinancialStatementData,
+)
+
+private fun computeReportState(
+    bundle: LedgerDataBundle,
+    mode: ReportPeriodMode,
+    categoryFilter: ReportCategoryFilter,
+    periodTitle: String,
+    userName: String?,
+    selectedEpochDay: Long,
+    selectedYearMonth: String,
+    selectedYear: Long,
+    effectiveStart: Long,
+    effectiveEnd: Long,
+): ComputedReportState {
+    val filteredTx = bundle.transactions.filter { tx ->
+        when (mode) {
+            ReportPeriodMode.DAY -> tx.dateEpochDay == selectedEpochDay
+            ReportPeriodMode.MONTH -> tx.yearMonth == selectedYearMonth
+            ReportPeriodMode.YEAR -> tx.year == selectedYear
+            ReportPeriodMode.RANGE -> tx.dateEpochDay in effectiveStart..effectiveEnd
+        }
+    }
+    val filteredBajar = bundle.bajar.filter { b ->
+        when (mode) {
+            ReportPeriodMode.DAY -> b.dateEpochDay == selectedEpochDay
+            ReportPeriodMode.MONTH -> b.yearMonth == selectedYearMonth
+            ReportPeriodMode.YEAR -> b.year == selectedYear
+            ReportPeriodMode.RANGE -> b.dateEpochDay in effectiveStart..effectiveEnd
+        }
+    }
+    val filteredMeals = bundle.meals.filter { m ->
+        when (mode) {
+            ReportPeriodMode.DAY -> m.dateEpochDay == selectedEpochDay
+            ReportPeriodMode.MONTH -> m.yearMonth == selectedYearMonth
+            ReportPeriodMode.YEAR -> m.year == selectedYear
+            ReportPeriodMode.RANGE -> m.dateEpochDay in effectiveStart..effectiveEnd
+        }
+    }
+    val statement = StatementBuilder.build(
+        periodMode = mode,
+        periodTitle = periodTitle,
+        accountHolder = userName,
+        transactions = filteredTx,
+        bajar = filteredBajar,
+        meals = filteredMeals,
+        bankSummaries = bundle.bankSummaries,
+        categoryFilter = categoryFilter
+    )
+    return ComputedReportState(
+        filteredTx = filteredTx,
+        filteredBajar = filteredBajar,
+        filteredMeals = filteredMeals,
+        statement = statement
+    )
+}
 
 @Composable
 fun ReportsScreen(
@@ -123,82 +190,36 @@ fun ReportsScreen(
         }
     }
 
-    val filteredTx = remember(
-        bundle.transactions,
-        mode,
-        selectedEpochDay,
-        selectedYearMonth,
-        selectedYear,
-        effectiveStart,
-        effectiveEnd
-    ) {
-        bundle.transactions.filter { tx ->
-            when (mode) {
-                ReportPeriodMode.DAY -> tx.dateEpochDay == selectedEpochDay
-                ReportPeriodMode.MONTH -> tx.yearMonth == selectedYearMonth
-                ReportPeriodMode.YEAR -> tx.year == selectedYear
-                ReportPeriodMode.RANGE -> tx.dateEpochDay in effectiveStart..effectiveEnd
-            }
-        }
-    }
-    val filteredBajar = remember(
-        bundle.bajar,
-        mode,
-        selectedEpochDay,
-        selectedYearMonth,
-        selectedYear,
-        effectiveStart,
-        effectiveEnd
-    ) {
-        bundle.bajar.filter { b ->
-            when (mode) {
-                ReportPeriodMode.DAY -> b.dateEpochDay == selectedEpochDay
-                ReportPeriodMode.MONTH -> b.yearMonth == selectedYearMonth
-                ReportPeriodMode.YEAR -> b.year == selectedYear
-                ReportPeriodMode.RANGE -> b.dateEpochDay in effectiveStart..effectiveEnd
-            }
-        }
-    }
-    val filteredMeals = remember(
-        bundle.meals,
-        mode,
-        selectedEpochDay,
-        selectedYearMonth,
-        selectedYear,
-        effectiveStart,
-        effectiveEnd
-    ) {
-        bundle.meals.filter { m ->
-            when (mode) {
-                ReportPeriodMode.DAY -> m.dateEpochDay == selectedEpochDay
-                ReportPeriodMode.MONTH -> m.yearMonth == selectedYearMonth
-                ReportPeriodMode.YEAR -> m.year == selectedYear
-                ReportPeriodMode.RANGE -> m.dateEpochDay in effectiveStart..effectiveEnd
-            }
-        }
-    }
-
-    val statement = remember(
+    val computedReport = remember(
+        bundle,
         mode,
         categoryFilter,
         periodTitle,
         userName,
-        filteredTx,
-        filteredBajar,
-        filteredMeals,
-        bundle.bankSummaries
+        selectedEpochDay,
+        selectedYearMonth,
+        selectedYear,
+        effectiveStart,
+        effectiveEnd
     ) {
-        StatementBuilder.build(
-            periodMode = mode,
+        computeReportState(
+            bundle = bundle,
+            mode = mode,
+            categoryFilter = categoryFilter,
             periodTitle = periodTitle,
-            accountHolder = userName,
-            transactions = filteredTx,
-            bajar = filteredBajar,
-            meals = filteredMeals,
-            bankSummaries = bundle.bankSummaries,
-            categoryFilter = categoryFilter
+            userName = userName,
+            selectedEpochDay = selectedEpochDay,
+            selectedYearMonth = selectedYearMonth,
+            selectedYear = selectedYear,
+            effectiveStart = effectiveStart,
+            effectiveEnd = effectiveEnd
         )
     }
+    val filteredTx = computedReport.filteredTx
+    val filteredBajar = computedReport.filteredBajar
+    val filteredMeals = computedReport.filteredMeals
+    val statement = computedReport.statement
+    var cachedPdfForStatement by remember { mutableStateOf<Pair<FinancialStatementData, File>?>(null) }
 
     var showAllStatementEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     var showAllMealEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
@@ -322,34 +343,50 @@ fun ReportsScreen(
                 onSelectCategory = { categoryFilter = it },
                 isGenerating = isGeneratingPdf,
                 onPreviewPdf = {
-                    scope.launch {
-                        isGeneratingPdf = true
-                        val fileRes = runCatching {
-                            withContext(Dispatchers.IO) {
-                                PdfStatementGenerator.generateCachedPdf(context, statement)
+                    val existing = cachedPdfForStatement
+                        ?.takeIf { it.first == statement && it.second.exists() }
+                        ?.second
+                    if (existing != null) {
+                        previewPdfFile = existing
+                    } else {
+                        scope.launch {
+                            isGeneratingPdf = true
+                            val fileRes = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    PdfStatementGenerator.generateCachedPdf(context, statement)
+                                }
                             }
-                        }
-                        isGeneratingPdf = false
-                        fileRes.onSuccess { file ->
-                            previewPdfFile = file
-                        }.onFailure { err ->
-                            onShowMessage(err.localizedMessage ?: "Failed to generate PDF")
+                            isGeneratingPdf = false
+                            fileRes.onSuccess { file ->
+                                cachedPdfForStatement = statement to file
+                                previewPdfFile = file
+                            }.onFailure { err ->
+                                onShowMessage(err.localizedMessage ?: "Failed to generate PDF")
+                            }
                         }
                     }
                 },
                 onSharePdf = {
-                    scope.launch {
-                        isGeneratingPdf = true
-                        val fileRes = runCatching {
-                            withContext(Dispatchers.IO) {
-                                PdfStatementGenerator.generateCachedPdf(context, statement)
+                    val existing = cachedPdfForStatement
+                        ?.takeIf { it.first == statement && it.second.exists() }
+                        ?.second
+                    if (existing != null) {
+                        PdfStatementGenerator.sharePdf(context, existing, periodTitle)
+                    } else {
+                        scope.launch {
+                            isGeneratingPdf = true
+                            val fileRes = runCatching {
+                                withContext(Dispatchers.IO) {
+                                    PdfStatementGenerator.generateCachedPdf(context, statement)
+                                }
                             }
-                        }
-                        isGeneratingPdf = false
-                        fileRes.onSuccess { file ->
-                            PdfStatementGenerator.sharePdf(context, file, periodTitle)
-                        }.onFailure { err ->
-                            onShowMessage(err.localizedMessage ?: "Failed to share PDF")
+                            isGeneratingPdf = false
+                            fileRes.onSuccess { file ->
+                                cachedPdfForStatement = statement to file
+                                PdfStatementGenerator.sharePdf(context, file, periodTitle)
+                            }.onFailure { err ->
+                                onShowMessage(err.localizedMessage ?: "Failed to share PDF")
+                            }
                         }
                     }
                 }

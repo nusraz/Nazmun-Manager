@@ -5,6 +5,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -137,12 +138,12 @@ fun PdfPreviewScreen(
                 }
                 if (isDisposed) return@withContext
 
-                val eagerLimit = minOf(total, 14)
+                val eagerLimit = minOf(total, 1)
                 for (idx in 0 until eagerLimit) {
                     if (isDisposed || pageBitmaps.containsKey(idx)) continue
                     val bmp = renderMutex.withLock {
                         if (isDisposed) null
-                        else renderPageBitmap(pdfRenderer, idx, targetWidth = 1080)
+                        else renderPageBitmap(pdfRenderer, idx, targetWidth = 800)
                     }
                     if (bmp != null && !isDisposed) {
                         withContext(Dispatchers.Main) {
@@ -356,6 +357,7 @@ fun PdfPreviewScreen(
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val targetPageWidth by animateDpAsState(
                             targetValue = maxWidth * zoomScale,
+                            animationSpec = tween(140),
                             label = "pdf_page_width"
                         )
                         val horizontalScrollState = rememberScrollState()
@@ -392,7 +394,7 @@ fun PdfPreviewScreen(
                                             withContext(Dispatchers.IO) {
                                                 val bmp = renderMutex.withLock {
                                                     if (isDisposed || pageBitmaps.containsKey(pageIndex)) null
-                                                    else renderPageBitmap(pdfRenderer, pageIndex, targetWidth = 1080)
+                                                    else renderPageBitmap(pdfRenderer, pageIndex, targetWidth = 800)
                                                 }
                                                 if (bmp != null && !isDisposed) {
                                                     withContext(Dispatchers.Main) {
@@ -469,7 +471,7 @@ private fun renderPageBitmap(
         try {
             val ratio = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
             val targetHeight = (targetWidth * ratio).roundToInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+            val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.RGB_565)
             bitmap.eraseColor(android.graphics.Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             bitmap

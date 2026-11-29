@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -28,6 +29,7 @@ import java.util.concurrent.TimeUnit
 
 private val Context.sheetsDataStore: DataStore<Preferences> by preferencesDataStore(name = "hisab_sheets_prefs")
 
+@Immutable
 data class SheetsSyncConfig(
     val webAppUrl: String = "",
     val autoSyncEnabled: Boolean = false,

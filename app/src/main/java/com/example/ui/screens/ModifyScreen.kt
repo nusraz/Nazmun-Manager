@@ -66,6 +66,7 @@ import com.example.model.BankSummary
 import com.example.model.FinanceTransaction
 import com.example.model.MealLog
 import com.example.model.TransactionType
+import com.example.model.epochMillisFast
 import com.example.ui.components.AddEditBankDialog
 import com.example.ui.components.BankSelectorStrip
 import com.example.ui.components.DatePickerField
@@ -99,19 +100,19 @@ private sealed interface ModifiableRow {
 
     data class TxRow(val tx: FinanceTransaction) : ModifiableRow {
         override val sortDay = tx.dateEpochDay
-        override val sortMillis = tx.createdAt?.toDate()?.time ?: 0L
+        override val sortMillis = tx.createdAt.epochMillisFast
         override val uniqueKey = "tx_${tx.id}"
     }
 
     data class MealRow(val meal: MealLog) : ModifiableRow {
         override val sortDay = meal.dateEpochDay
-        override val sortMillis = meal.createdAt?.toDate()?.time ?: 0L
+        override val sortMillis = meal.createdAt.epochMillisFast
         override val uniqueKey = "meal_${meal.id}"
     }
 
     data class BajarRow(val bajar: BajarLog) : ModifiableRow {
         override val sortDay = bajar.dateEpochDay
-        override val sortMillis = bajar.createdAt?.toDate()?.time ?: 0L
+        override val sortMillis = bajar.createdAt.epochMillisFast
         override val uniqueKey = "bajar_${bajar.id}"
     }
 
@@ -120,6 +121,93 @@ private sealed interface ModifiableRow {
         override val sortMillis = Long.MAX_VALUE
         override val uniqueKey = "bank_${summary.bank.id}"
     }
+}
+
+private data class IndexedModifiableRow(
+    val row: ModifiableRow,
+    val filterCategory: ModifyFilter,
+    val searchText: String,
+)
+
+private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedModifiableRow> {
+    val dateCache = HashMap<Long, String>()
+    fun dateLower(epochDay: Long): String = dateCache.getOrPut(epochDay) {
+        DateUtils.epochDayToDisplayDate(epochDay).lowercase()
+    }
+
+    val list = ArrayList<IndexedModifiableRow>(
+        bundle.transactions.size + bundle.meals.size + bundle.bajar.size + bundle.bankSummaries.size
+    )
+    bundle.bankSummaries.forEach { bs ->
+        list.add(
+            IndexedModifiableRow(
+                row = ModifiableRow.BankRow(bs),
+                filterCategory = ModifyFilter.BANKS,
+                searchText = bs.bank.name.lowercase()
+            )
+        )
+    }
+    bundle.transactions.forEach { tx ->
+        val cat = if (tx.type == TransactionType.INCOME.name) ModifyFilter.INCOME else ModifyFilter.EXPENSE
+        val text = buildString {
+            append(tx.category.lowercase())
+            append('\n')
+            append(tx.bankName.lowercase())
+            if (!tx.note.isNullOrBlank()) {
+                append('\n')
+                append(tx.note.lowercase())
+            }
+            append('\n')
+            append(dateLower(tx.dateEpochDay))
+        }
+        list.add(IndexedModifiableRow(ModifiableRow.TxRow(tx), cat, text))
+    }
+    bundle.meals.forEach { m ->
+        val text = buildString {
+            if (!m.note.isNullOrBlank()) {
+                append(m.note.lowercase())
+                append('\n')
+            }
+            append(dateLower(m.dateEpochDay))
+        }
+        list.add(IndexedModifiableRow(ModifiableRow.MealRow(m), ModifyFilter.MEAL, text))
+    }
+    bundle.bajar.forEach { b ->
+        val text = buildString {
+            append(b.itemTitle.lowercase())
+            append('\n')
+            append(b.bankName.lowercase())
+            if (!b.quantityNote.isNullOrBlank()) {
+                append('\n')
+                append(b.quantityNote.lowercase())
+            }
+            append('\n')
+            append(dateLower(b.dateEpochDay))
+        }
+        list.add(IndexedModifiableRow(ModifiableRow.BajarRow(b), ModifyFilter.BAJAR, text))
+    }
+    list.sortWith(
+        compareByDescending<IndexedModifiableRow> { it.row is ModifiableRow.BankRow }
+            .thenByDescending { it.row.sortDay }
+            .thenByDescending { it.row.sortMillis }
+    )
+    return list
+}
+
+private fun filterIndexedRows(
+    indexed: List<IndexedModifiableRow>,
+    activeFilter: ModifyFilter,
+    searchQuery: String,
+): List<ModifiableRow> {
+    val q = searchQuery.trim().lowercase()
+    val out = ArrayList<ModifiableRow>(indexed.size)
+    for (entry in indexed) {
+        if (activeFilter != ModifyFilter.ALL && entry.filterCategory != activeFilter) continue
+        if (q.isEmpty() || entry.searchText.contains(q)) {
+            out.add(entry.row)
+        }
+    }
+    return out
 }
 
 @Composable
@@ -146,54 +234,9 @@ fun ModifyScreen(
 
     var pendingDelete by remember { mutableStateOf<ModifiableRow?>(null) }
 
-    val rows = remember(bundle, activeFilter, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        val list = mutableListOf<ModifiableRow>()
-        if (activeFilter == ModifyFilter.ALL || activeFilter == ModifyFilter.INCOME || activeFilter == ModifyFilter.EXPENSE) {
-            bundle.transactions.filter { tx ->
-                when (activeFilter) {
-                    ModifyFilter.INCOME -> tx.type == TransactionType.INCOME.name
-                    ModifyFilter.EXPENSE -> tx.type == TransactionType.EXPENSE.name
-                    else -> true
-                }
-            }.filter { tx ->
-                q.isEmpty() || tx.category.lowercase().contains(q) ||
-                    tx.bankName.lowercase().contains(q) ||
-                    (tx.note ?: "").lowercase().contains(q) ||
-                    DateUtils.epochDayToDisplayDate(tx.dateEpochDay).lowercase().contains(q)
-            }.forEach { list += ModifiableRow.TxRow(it) }
-        }
-        if (activeFilter == ModifyFilter.ALL || activeFilter == ModifyFilter.MEAL) {
-            bundle.meals.filter { m ->
-                q.isEmpty() || (m.note ?: "").lowercase().contains(q) ||
-                    DateUtils.epochDayToDisplayDate(m.dateEpochDay).lowercase().contains(q)
-            }.forEach { list += ModifiableRow.MealRow(it) }
-        }
-        if (activeFilter == ModifyFilter.ALL || activeFilter == ModifyFilter.BAJAR) {
-            bundle.bajar.filter { b ->
-                q.isEmpty() || b.itemTitle.lowercase().contains(q) ||
-                    b.bankName.lowercase().contains(q) ||
-                    (b.quantityNote ?: "").lowercase().contains(q) ||
-                    DateUtils.epochDayToDisplayDate(b.dateEpochDay).lowercase().contains(q)
-            }.forEach { list += ModifiableRow.BajarRow(it) }
-        }
-        if (activeFilter == ModifyFilter.BANKS || activeFilter == ModifyFilter.ALL) {
-            bundle.bankSummaries.filter { bs ->
-                q.isEmpty() || bs.bank.name.lowercase().contains(q)
-            }.forEach { list += ModifiableRow.BankRow(it) }
-        }
-        if (activeFilter == ModifyFilter.ALL) {
-            list.sortedWith(
-                compareByDescending<ModifiableRow> { it is ModifiableRow.BankRow }
-                    .thenByDescending { it.sortDay }
-                    .thenByDescending { it.sortMillis }
-            )
-        } else {
-            list.sortedWith(
-                compareByDescending<ModifiableRow> { it.sortDay }
-                    .thenByDescending { it.sortMillis }
-            )
-        }
+    val indexedRows = remember(bundle) { buildIndexedModifiableRows(bundle) }
+    val rows = remember(indexedRows, activeFilter, searchQuery) {
+        filterIndexedRows(indexedRows, activeFilter, searchQuery)
     }
 
     LazyColumn(

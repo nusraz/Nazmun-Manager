@@ -53,6 +53,18 @@ import com.example.ui.theme.MealTealBg
 import com.example.util.DateUtils
 import com.example.viewmodel.LedgerDataBundle
 
+private data class MealBajarMonthlySummary(
+    val monthMeals: List<com.example.model.MealLog>,
+    val monthBajar: List<com.example.model.BajarLog>,
+    val totalMeals: Double,
+    val totalBreakfast: Double,
+    val totalLunch: Double,
+    val totalDinner: Double,
+    val totalBajarCost: Double,
+) {
+    val mealRate: Double get() = if (totalMeals > 0.0) totalBajarCost / totalMeals else 0.0
+}
+
 @Composable
 fun MealBajarScreen(
     bundle: LedgerDataBundle,
@@ -64,19 +76,47 @@ fun MealBajarScreen(
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0 = Meals, 1 = Bajar
 
-    val monthMeals = remember(bundle.meals, selectedYearMonth) {
-        bundle.meals.filter { it.yearMonth == selectedYearMonth }
+    val summary = remember(bundle.meals, bundle.bajar, selectedYearMonth) {
+        val mList = ArrayList<com.example.model.MealLog>()
+        var mealsSum = 0.0
+        var breakfastSum = 0.0
+        var lunchSum = 0.0
+        var dinnerSum = 0.0
+        for (m in bundle.meals) {
+            if (m.yearMonth == selectedYearMonth) {
+                mList.add(m)
+                mealsSum += m.totalMeals
+                breakfastSum += m.breakfastCount
+                lunchSum += m.lunchCount
+                dinnerSum += m.dinnerCount
+            }
+        }
+        val bList = ArrayList<com.example.model.BajarLog>()
+        var bajarSum = 0.0
+        for (b in bundle.bajar) {
+            if (b.yearMonth == selectedYearMonth) {
+                bList.add(b)
+                bajarSum += b.amount
+            }
+        }
+        MealBajarMonthlySummary(
+            monthMeals = mList,
+            monthBajar = bList,
+            totalMeals = mealsSum,
+            totalBreakfast = breakfastSum,
+            totalLunch = lunchSum,
+            totalDinner = dinnerSum,
+            totalBajarCost = bajarSum,
+        )
     }
-    val monthBajar = remember(bundle.bajar, selectedYearMonth) {
-        bundle.bajar.filter { it.yearMonth == selectedYearMonth }
-    }
-
-    val totalMeals = remember(monthMeals) { monthMeals.sumOf { it.totalMeals } }
-    val totalBreakfast = remember(monthMeals) { monthMeals.sumOf { it.breakfastCount } }
-    val totalLunch = remember(monthMeals) { monthMeals.sumOf { it.lunchCount } }
-    val totalDinner = remember(monthMeals) { monthMeals.sumOf { it.dinnerCount } }
-    val totalBajarCost = remember(monthBajar) { monthBajar.sumOf { it.amount } }
-    val mealRate = if (totalMeals > 0.0) totalBajarCost / totalMeals else 0.0
+    val monthMeals = summary.monthMeals
+    val monthBajar = summary.monthBajar
+    val totalMeals = summary.totalMeals
+    val totalBreakfast = summary.totalBreakfast
+    val totalLunch = summary.totalLunch
+    val totalDinner = summary.totalDinner
+    val totalBajarCost = summary.totalBajarCost
+    val mealRate = summary.mealRate
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
