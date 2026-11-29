@@ -370,6 +370,39 @@ object StatementBuilder {
                     formattedNetCashflow = DateUtils.formatMoney(-outflow, showSign = true)
                 )
             }
+
+            ReportCategoryFilter.LOAN -> {
+                val filteredChrono = base.ledgerRows
+                    .asReversed()
+                    .filter { it.title.contains("loan", ignoreCase = true) || (it.category != null && it.category.contains("loan", ignoreCase = true)) }
+                var running = 0.0
+                val recomputedDesc = ArrayList<StatementLedgerRow>(filteredChrono.size)
+                filteredChrono.forEach { row ->
+                    val netDelta = if (row.kind == StatementEntryKind.INCOME) row.credit else -row.debit
+                    running += netDelta
+                    recomputedDesc.add(
+                        row.copy(
+                            runningNet = running,
+                            runningNetLabel = "Net: ${DateUtils.formatMoney(running, showSign = true)}"
+                        )
+                    )
+                }
+                recomputedDesc.reverse()
+                val loanIncome = filteredChrono.filter { it.kind == StatementEntryKind.INCOME }.sumOf { it.credit }
+                val loanExpense = filteredChrono.filter { it.kind != StatementEntryKind.INCOME }.sumOf { it.debit }
+                base.copy(
+                    categoryFilter = ReportCategoryFilter.LOAN,
+                    totalIncome = loanIncome,
+                    totalGeneralExpense = loanExpense,
+                    totalBajarExpense = 0.0,
+                    netCashflow = loanIncome - loanExpense,
+                    ledgerRows = recomputedDesc,
+                    formattedIncome = DateUtils.formatMoney(loanIncome),
+                    formattedGeneralExpense = DateUtils.formatMoney(loanExpense),
+                    formattedBajarExpense = DateUtils.formatMoney(0.0),
+                    formattedNetCashflow = DateUtils.formatMoney(loanIncome - loanExpense, showSign = true)
+                )
+            }
         }
     }
 
@@ -392,6 +425,7 @@ object StatementBuilder {
             ReportCategoryFilter.ENTRIES -> "entries_"
             ReportCategoryFilter.INCOME -> "income_"
             ReportCategoryFilter.KHOROCH -> "khoroch_"
+            ReportCategoryFilter.LOAN -> "loan_"
             ReportCategoryFilter.MEALS -> "meals_"
         }
         return "Nazmun_Manager_Statement_${categorySuffix}${statement.periodMode.name.lowercase()}_$safePeriod.pdf"

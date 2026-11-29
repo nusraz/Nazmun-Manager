@@ -185,6 +185,12 @@ object PdfStatementGenerator {
                     ctx.drawCategoryBreakdownSection(nextSection++)
                 }
             }
+            ReportCategoryFilter.LOAN -> {
+                if (statement.bankSummaries.isNotEmpty()) {
+                    ctx.drawBankBalancesSection(nextSection++)
+                }
+                ctx.drawStatementLedgerSection(nextSection++)
+            }
             ReportCategoryFilter.MEALS -> {
                 ctx.drawMealStatementSection(forceShowEmpty = true, sectionIndex = nextSection++)
             }
@@ -391,7 +397,8 @@ object PdfStatementGenerator {
         fun drawSummaryGrid() {
             val singleRowGrid = statement.categoryFilter == ReportCategoryFilter.MEALS ||
                 statement.categoryFilter == ReportCategoryFilter.INCOME ||
-                statement.categoryFilter == ReportCategoryFilter.KHOROCH
+                statement.categoryFilter == ReportCategoryFilter.KHOROCH ||
+                statement.categoryFilter == ReportCategoryFilter.LOAN
             val boxHeight = if (singleRowGrid) 52f else 96f
             ensureSpace(boxHeight + 10f)
             val c = canvas
@@ -434,6 +441,12 @@ object PdfStatementGenerator {
                         drawKpiCell(c, 1, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
                         drawKpiCell(c, 2, y, colW, "TOTAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalOutflow), EXPENSE_RED)
                         drawKpiCell(c, 3, y, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                    }
+                    ReportCategoryFilter.LOAN -> {
+                        drawKpiCell(c, 0, y, colW, "LOAN INCOME", StatementBuilder.formatPdfAmount(statement.totalIncome), INCOME_GREEN)
+                        drawKpiCell(c, 1, y, colW, "LOAN EXPENSE", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
+                        drawKpiCell(c, 2, y, colW, "LOAN ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
+                        drawKpiCell(c, 3, y, colW, "NET LOAN", StatementBuilder.formatPdfAmount(statement.netCashflow, showSign = true), if (statement.netCashflow >= 0) INCOME_GREEN else EXPENSE_RED)
                     }
                     ReportCategoryFilter.ALL,
                     ReportCategoryFilter.ENTRIES -> {
@@ -557,6 +570,7 @@ object PdfStatementGenerator {
             val sectionTitle = when (statement.categoryFilter) {
                 ReportCategoryFilter.INCOME -> "$sectionIndex. INCOME STATEMENT LEDGER"
                 ReportCategoryFilter.KHOROCH -> "$sectionIndex. KHOROCH & BAJAR STATEMENT LEDGER"
+                ReportCategoryFilter.LOAN -> "$sectionIndex. LOAN STATEMENT LEDGER"
                 else -> "$sectionIndex. ACCOUNT STATEMENT LEDGER (INCOME, KHOROCH & BAJAR)"
             }
             drawSectionHeading(sectionTitle)

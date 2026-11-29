@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -98,6 +99,7 @@ fun PdfStatementActionsCard(
             ReportCategoryFilter.ENTRIES -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger entries"
             ReportCategoryFilter.INCOME -> "${statement.periodTitle} • ${statement.ledgerRows.size} income entries"
             ReportCategoryFilter.KHOROCH -> "${statement.periodTitle} • ${statement.ledgerRows.size} khoroch entries"
+            ReportCategoryFilter.LOAN -> "${statement.periodTitle} • ${statement.ledgerRows.size} loan entries"
             ReportCategoryFilter.MEALS -> "${statement.periodTitle} • ${statement.meals.size} meal days"
         }
     }
@@ -176,6 +178,7 @@ fun PdfStatementActionsCard(
                         ReportCategoryFilter.ENTRIES -> Icons.Rounded.ReceiptLong
                         ReportCategoryFilter.INCOME -> Icons.Rounded.ArrowDownward
                         ReportCategoryFilter.KHOROCH -> Icons.Rounded.ArrowUpward
+                        ReportCategoryFilter.LOAN -> Icons.Rounded.AccountBalance
                         ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
                     },
                     contentDescription = null,

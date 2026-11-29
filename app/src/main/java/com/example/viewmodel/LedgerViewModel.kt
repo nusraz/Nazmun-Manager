@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.CategoryRepository
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.LedgerRepository
 import com.example.data.SheetsSyncConfig
@@ -76,8 +77,33 @@ private fun computeBankSummaries(
 class LedgerViewModel(
     private val repository: LedgerRepository,
     private val sheetsRepo: GoogleSheetsSyncRepository,
+    private val categoryRepo: CategoryRepository,
     private val currentUserId: String,
 ) : ViewModel() {
+
+    val customIncomeCategories: StateFlow<Set<String>> = categoryRepo.customIncomeCategoriesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptySet()
+        )
+
+    val customExpenseCategories: StateFlow<Set<String>> = categoryRepo.customExpenseCategoriesFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptySet()
+        )
+
+    fun addCustomCategory(type: TransactionType, name: String, onAdded: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val added = categoryRepo.addCustomCategory(type, name)
+            if (added != null) {
+                onAdded(added)
+                _messages.tryEmit("Category '$added' added")
+            }
+        }
+    }
 
     private val _selectedYearMonth = MutableStateFlow(DateUtils.currentYearMonth())
     val selectedYearMonth: StateFlow<String> = _selectedYearMonth.asStateFlow()

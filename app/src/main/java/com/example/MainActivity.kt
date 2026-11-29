@@ -88,6 +88,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.LedgerRepository
+import com.example.model.TransactionType
 import com.example.model.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
@@ -185,6 +186,7 @@ private fun HisabKhataMain(
                 LedgerViewModel(
                     repository = LedgerRepository(db),
                     sheetsRepo = GoogleSheetsSyncRepository(app),
+                    categoryRepo = com.example.data.CategoryRepository(app),
                     currentUserId = currentUserId
                 )
             }
@@ -199,6 +201,13 @@ private fun HisabKhataMain(
     val rangeEndEpochDay by viewModel.rangeEndEpochDay.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val sheetsConfig by viewModel.sheetsConfig.collectAsStateWithLifecycle()
+    val customIncomeCategories by viewModel.customIncomeCategories.collectAsStateWithLifecycle()
+    val customExpenseCategories by viewModel.customExpenseCategories.collectAsStateWithLifecycle()
+    val onAddCustomCategory = remember(viewModel) {
+        { type: TransactionType, name: String, cb: (String) -> Unit ->
+            viewModel.addCustomCategory(type, name, cb)
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
@@ -425,11 +434,16 @@ private fun HisabKhataMain(
                                             val latchedBusy = rememberLatchedValue(isActive, isBusy)
                                             val latchedInitialTab = rememberLatchedValue(isActive, pendingEntryTab)
                                             val latchedNonce = rememberLatchedValue(isActive, entryTabNonce)
+                                            val latchedIncomeCats = rememberLatchedValue(isActive, customIncomeCategories)
+                                            val latchedExpenseCats = rememberLatchedValue(isActive, customExpenseCategories)
                                             EntryScreen(
                                                 bundle = latchedBundle,
                                                 isBusy = latchedBusy,
                                                 initialTab = latchedInitialTab,
                                                 entryTabNonce = latchedNonce,
+                                                customIncomeCategories = latchedIncomeCats,
+                                                customExpenseCategories = latchedExpenseCats,
+                                                onAddCustomCategory = onAddCustomCategory,
                                                 onAddBank = onAddBank,
                                                 onSaveTransaction = onSaveTx,
                                                 onSaveMeal = onSaveMeal,
@@ -452,8 +466,13 @@ private fun HisabKhataMain(
 
                                         "modify" -> {
                                             val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            val latchedIncomeCats = rememberLatchedValue(isActive, customIncomeCategories)
+                                            val latchedExpenseCats = rememberLatchedValue(isActive, customExpenseCategories)
                                             ModifyScreen(
                                                 bundle = latchedBundle,
+                                                customIncomeCategories = latchedIncomeCats,
+                                                customExpenseCategories = latchedExpenseCats,
+                                                onAddCustomCategory = onAddCustomCategory,
                                                 onAddBank = onAddBank,
                                                 onUpdateBank = onUpdateBank,
                                                 onDeleteBank = onDeleteBank,

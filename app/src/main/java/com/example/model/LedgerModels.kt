@@ -41,6 +41,7 @@ enum class ReportCategoryFilter(val label: String, val statementTitle: String) {
     ENTRIES("Entries Statement", "Entries Statement"),
     INCOME("Income Only", "Income Statement"),
     KHOROCH("Khoroch Only", "Khoroch Statement"),
+    LOAN("Loan", "Loan Statement"),
     MEALS("Meal Statement", "Meal Statement")
 }
 

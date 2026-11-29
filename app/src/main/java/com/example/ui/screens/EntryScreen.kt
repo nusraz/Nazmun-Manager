@@ -69,14 +69,15 @@ import com.example.ui.theme.MealTealBg
 import com.example.util.DateUtils
 import com.example.viewmodel.LedgerDataBundle
 
+import com.example.data.CategoryDefaults
+import com.example.ui.components.AddCategoryDialog
+import com.example.ui.components.CategoryMultiSelectSection
+
 enum class EntryTab(val label: String) {
     INCOME_EXPENSE("Income / Khoroch"),
     MEAL("Meal Hishab"),
     BAJAR("Bajar")
 }
-
-private val INCOME_CATEGORIES = listOf("Salary", "Business", "Freelance", "Tuition", "Bonus", "Gift", "Other")
-private val EXPENSE_CATEGORIES = listOf("Rent", "Transport", "Bills", "Food", "Shopping", "Medical", "Education", "Family", "Other")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,6 +86,9 @@ fun EntryScreen(
     isBusy: Boolean,
     initialTab: EntryTab = EntryTab.INCOME_EXPENSE,
     entryTabNonce: Int = 0,
+    customIncomeCategories: Set<String> = emptySet(),
+    customExpenseCategories: Set<String> = emptySet(),
+    onAddCustomCategory: (TransactionType, String, (String) -> Unit) -> Unit = { _, _, _ -> },
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
     onSaveTransaction: (TransactionType, Double, String, BankAccount, String?, Long, () -> Unit) -> Unit,
     onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
@@ -95,6 +99,7 @@ fun EntryScreen(
         activeTabState.value = initialTab
     }
     var showAddBankDialog by remember { mutableStateOf(false) }
+    var showAddCategoryDialog by remember { mutableStateOf(false) }
 
     // Shared selected bank ID across Income/Expense & Bajar
     var selectedBankId by remember { mutableStateOf(bundle.banks.firstOrNull()?.id) }
@@ -108,7 +113,11 @@ fun EntryScreen(
     // Income / Expense states
     var txType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var txAmount by remember { mutableStateOf("") }
-    var txCategory by remember { mutableStateOf("Transport") }
+    var selectedCategories by remember(txType) {
+        mutableStateOf(
+            if (txType == TransactionType.INCOME) setOf("Salary") else setOf("Transport")
+        )
+    }
     var txNote by remember { mutableStateOf("") }
     var txEpochDay by remember { mutableLongStateOf(DateUtils.todayEpochDay()) }
     var txError by remember { mutableStateOf<String?>(null) }
@@ -172,7 +181,7 @@ fun EntryScreen(
                                 labelProvider = { if (it == TransactionType.INCOME) "Income (+)" else "Khoroch (-)" },
                                 onSelect = { type ->
                                     txType = type
-                                    txCategory = if (type == TransactionType.INCOME) "Salary" else "Transport"
+                                    selectedCategories = if (type == TransactionType.INCOME) setOf("Salary") else setOf("Transport")
                                 },
                                 testTagProvider = { "tx_type_${it.name.lowercase()}" }
                             )
@@ -240,19 +249,43 @@ fun EntryScreen(
                                 }
                             }
 
-                            Text("Category", style = MaterialTheme.typography.titleSmall)
-                            val cats = if (txType == TransactionType.INCOME) INCOME_CATEGORIES else EXPENSE_CATEGORIES
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                cats.forEach { cat ->
-                                    InstantChoiceChip(
-                                        selected = txCategory == cat,
-                                        label = cat,
-                                        onClick = { txCategory = cat }
-                                    )
-                                }
+                            val availableCategories = remember(txType, customIncomeCategories, customExpenseCategories, bundle.transactions) {
+                                val base = if (txType == TransactionType.INCOME) CategoryDefaults.DEFAULT_INCOME_CATEGORIES else CategoryDefaults.DEFAULT_EXPENSE_CATEGORIES
+                                val custom = if (txType == TransactionType.INCOME) customIncomeCategories else customExpenseCategories
+                                val used = bundle.transactions
+                                    .filter { it.type == txType.name }
+                                    .flatMap { it.category.split(",") }
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                (base + custom + used).distinct()
+                            }
+
+                            CategoryMultiSelectSection(
+                                txType = txType,
+                                availableCategories = availableCategories,
+                                selectedCategories = selectedCategories,
+                                onToggleCategory = { cat ->
+                                    selectedCategories = if (selectedCategories.contains(cat)) {
+                                        if (selectedCategories.size > 1) selectedCategories - cat else selectedCategories
+                                    } else {
+                                        selectedCategories + cat
+                                    }
+                                    txError = null
+                                },
+                                onAddNewCategory = { showAddCategoryDialog = true }
+                            )
+
+                            if (showAddCategoryDialog) {
+                                AddCategoryDialog(
+                                    type = txType,
+                                    onDismiss = { showAddCategoryDialog = false },
+                                    onConfirm = { name ->
+                                        onAddCustomCategory(txType, name) { added ->
+                                            selectedCategories = selectedCategories + added
+                                            showAddCategoryDialog = false
+                                        }
+                                    }
+                                )
                             }
 
                             OutlinedTextField(
@@ -277,10 +310,19 @@ fun EntryScreen(
                                     when {
                                         amt == null || !amt.isFinite() || amt <= 0.0 -> txError = "Enter a valid amount greater than 0."
                                         amt > 1_000_000_000.0 -> txError = "Amount cannot exceed 1,000,000,000."
+                                        selectedCategories.isEmpty() -> txError = "Please select at least one category."
                                         bank == null -> txError = "Please add and select a bank/wallet first."
-                                        else -> onSaveTransaction(txType, amt, txCategory, bank, txNote, txEpochDay) {
+                                        else -> onSaveTransaction(
+                                            txType,
+                                            amt,
+                                            selectedCategories.joinToString(", ").take(50),
+                                            bank,
+                                            txNote,
+                                            txEpochDay
+                                        ) {
                                             txAmount = ""
                                             txNote = ""
+                                            selectedCategories = if (txType == TransactionType.INCOME) setOf("Salary") else setOf("Transport")
                                         }
                                     }
                                 },

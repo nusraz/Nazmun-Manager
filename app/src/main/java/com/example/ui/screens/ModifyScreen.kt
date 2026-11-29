@@ -72,6 +72,9 @@ import com.example.model.FinanceTransaction
 import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.model.epochMillisFast
+import com.example.data.CategoryDefaults
+import com.example.ui.components.AddCategoryDialog
+import com.example.ui.components.CategoryMultiSelectSection
 import com.example.ui.components.AddEditBankDialog
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.BankSelectorStrip
@@ -315,6 +318,9 @@ private fun filterIndexedRows(
 @Composable
 fun ModifyScreen(
     bundle: LedgerDataBundle,
+    customIncomeCategories: Set<String> = emptySet(),
+    customExpenseCategories: Set<String> = emptySet(),
+    onAddCustomCategory: (TransactionType, String, (String) -> Unit) -> Unit = { _, _, _ -> },
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
     onUpdateBank: (String, String, BankAccountType, Double, String) -> Unit,
     onDeleteBank: (String) -> Unit,
@@ -573,6 +579,10 @@ fun ModifyScreen(
         EditTransactionDialog(
             tx = tx,
             bankSummaries = bundle.bankSummaries,
+            customIncomeCategories = customIncomeCategories,
+            customExpenseCategories = customExpenseCategories,
+            allTransactions = bundle.transactions,
+            onAddCustomCategory = onAddCustomCategory,
             onDismiss = { editingTx = null },
             onAddNewBank = { showNewBankInEditor = true },
             onSave = { type, amount, cat, bank, note, epochDay ->
@@ -744,13 +754,22 @@ private fun ModifiableItemCard(
 private fun EditTransactionDialog(
     tx: FinanceTransaction,
     bankSummaries: List<BankSummary>,
+    customIncomeCategories: Set<String>,
+    customExpenseCategories: Set<String>,
+    allTransactions: List<FinanceTransaction>,
+    onAddCustomCategory: (TransactionType, String, (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onAddNewBank: () -> Unit,
     onSave: (TransactionType, Double, String, BankAccount, String?, Long) -> Unit,
 ) {
     var type by remember { mutableStateOf(TransactionType.fromRaw(tx.type)) }
     var amountText by remember { mutableStateOf(tx.amount.toString()) }
-    var category by remember { mutableStateOf(tx.category) }
+    var selectedCategories by remember(tx) {
+        mutableStateOf(
+            tx.category.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet().ifEmpty { setOf("Transport") }
+        )
+    }
+    var showAddCategoryDialog by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf(tx.note.orEmpty()) }
     var epochDay by remember { mutableLongStateOf(tx.dateEpochDay) }
     var selectedBankId by remember { mutableStateOf(tx.bankId) }
@@ -778,13 +797,46 @@ private fun EditTransactionDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it; err = null },
-                    label = { Text("Category") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+
+                val availableCategories = remember(type, customIncomeCategories, customExpenseCategories, allTransactions) {
+                    val base = if (type == TransactionType.INCOME) CategoryDefaults.DEFAULT_INCOME_CATEGORIES else CategoryDefaults.DEFAULT_EXPENSE_CATEGORIES
+                    val custom = if (type == TransactionType.INCOME) customIncomeCategories else customExpenseCategories
+                    val used = allTransactions
+                        .filter { it.type == type.name }
+                        .flatMap { it.category.split(",") }
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    (base + custom + used).distinct()
+                }
+
+                CategoryMultiSelectSection(
+                    txType = type,
+                    availableCategories = availableCategories,
+                    selectedCategories = selectedCategories,
+                    onToggleCategory = { cat ->
+                        selectedCategories = if (selectedCategories.contains(cat)) {
+                            if (selectedCategories.size > 1) selectedCategories - cat else selectedCategories
+                        } else {
+                            selectedCategories + cat
+                        }
+                        err = null
+                    },
+                    onAddNewCategory = { showAddCategoryDialog = true }
                 )
+
+                if (showAddCategoryDialog) {
+                    AddCategoryDialog(
+                        type = type,
+                        onDismiss = { showAddCategoryDialog = false },
+                        onConfirm = { name ->
+                            onAddCustomCategory(type, name) { added ->
+                                selectedCategories = selectedCategories + added
+                                showAddCategoryDialog = false
+                            }
+                        }
+                    )
+                }
+
                 DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
                 BankSelectorStrip(
                     bankSummaries = bankSummaries,
@@ -813,9 +865,9 @@ private fun EditTransactionDialog(
                     when {
                         amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
-                        category.trim().isEmpty() -> err = "Enter a category."
+                        selectedCategories.isEmpty() -> err = "Please select at least one category."
                         bank == null -> err = "Select a bank/wallet."
-                        else -> onSave(type, amt, category.trim(), bank, note, epochDay)
+                        else -> onSave(type, amt, selectedCategories.joinToString(", ").take(50), bank, note, epochDay)
                     }
                 }
             ) { Text("Update") }
