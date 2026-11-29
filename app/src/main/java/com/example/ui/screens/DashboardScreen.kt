@@ -1,12 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,11 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
@@ -28,40 +26,55 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
-import com.example.model.BankSummary
 import com.example.model.TransactionType
 import com.example.model.epochMillisFast
 import com.example.ui.components.AddEditBankDialog
+import com.example.ui.components.BajarColorFilter
+import com.example.ui.components.ExpenseColorFilter
+import com.example.ui.components.FastCardMetrics
+import com.example.ui.components.FastProgressBar
+import com.example.ui.components.FastText
+import com.example.ui.components.IncomeColorFilter
+import com.example.ui.components.InstantPressIndication
+import com.example.ui.components.MealColorFilter
 import com.example.ui.components.MonthSelectorBar
 import com.example.ui.components.bankTypeIcon
+import com.example.ui.components.drawLeftBadgeWithPainter
+import com.example.ui.components.fastBgRect
+import com.example.ui.components.fastCardSurface
+import com.example.ui.components.fastRoundedBg
+import com.example.ui.components.rememberFastCardMetrics
+import com.example.ui.components.rememberSilkyFlingBehavior
+import com.example.ui.components.rememberSmoothScrollConnection
 import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.BajarAmberBg
 import com.example.ui.theme.EmeraldDeep
@@ -70,53 +83,83 @@ import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.ExpenseCoralBg
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.IncomeGreenBg
-import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MealTealBg
+import com.example.ui.theme.MonoDisplaySmallBold
+import com.example.ui.theme.MonoLabelLargeBold
+import com.example.ui.theme.MonoTitleLargeBold
+import com.example.ui.theme.MonoTitleMediumBold
+import com.example.ui.theme.MonoTitleSmallBold
 import com.example.ui.theme.bankAccentColors
 import com.example.util.DateUtils
 import com.example.viewmodel.LedgerDataBundle
 
-private data class DashboardMonthlyStats(
-    val income: Double,
-    val generalExpense: Double,
-    val bajarExpense: Double,
-    val totalMeals: Double,
-    val mealDaysCount: Int,
-    val bajarTripsCount: Int,
-) {
-    val totalExpense: Double get() = generalExpense + bajarExpense
-    val net: Double get() = income - totalExpense
-    val mealRate: Double get() = if (totalMeals > 0.0) bajarExpense / totalMeals else 0.0
-}
+private val HeroGradientBrush = Brush.linearGradient(listOf(EmeraldDeep, EmeraldPrimary))
+private val HeroCardShape = RoundedCornerShape(24.dp)
+private val BankCardShape = RoundedCornerShape(20.dp)
+private val HeroOverlayWhite = Color.White.copy(alpha = 0.14f)
+private val HeroBadgeWhite = Color.White.copy(alpha = 0.2f)
+private val HeroCircleLight = Color.White.copy(alpha = 0.08f)
+private val HeroCircleSoft = Color.White.copy(alpha = 0.05f)
 
+@Immutable
+private data class DashboardMonthlyStats(
+    val formattedIncome: String,
+    val formattedGeneralExpense: String,
+    val formattedBajarExpense: String,
+    val formattedTotalExpense: String,
+    val formattedNet: String,
+    val formattedTotalMeals: String,
+    val formattedMealRate: String,
+    val mealSubLabel: String,
+    val incomeProgress: Float,
+    val generalExpenseProgress: Float,
+    val bajarExpenseProgress: Float,
+)
+
+@Immutable
+private data class DashboardBankCardItem(
+    val bank: BankAccount,
+    val typeLabel: String,
+    val formattedBalance: String,
+    val formattedFlowSummary: String,
+)
+
+@Immutable
 private sealed interface RecentFeedItem {
     val epochDay: Long
     val createdMillis: Long
     val key: String
+    val displayTitle: String
+    val displaySubtitle: String
+    val displayAmount: String
 
+    @Immutable
     data class Tx(
-        val title: String,
-        val subtitle: String,
-        val amount: Double,
         val isIncome: Boolean,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
         override val epochDay: Long,
         override val createdMillis: Long,
         override val key: String,
     ) : RecentFeedItem
 
+    @Immutable
     data class Bajar(
-        val title: String,
-        val subtitle: String,
-        val amount: Double,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
         override val epochDay: Long,
         override val createdMillis: Long,
         override val key: String,
     ) : RecentFeedItem
 
+    @Immutable
     data class Meal(
-        val totalMeals: Double,
-        val detail: String,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
         override val epochDay: Long,
         override val createdMillis: Long,
         override val key: String,
@@ -140,6 +183,10 @@ fun DashboardScreen(
 ) {
     var showBankDialog by remember { mutableStateOf(false) }
     var editingBank by remember { mutableStateOf<BankAccount?>(null) }
+
+    val totalBalanceFormatted = remember(bundle.totalBalanceAllBanks) {
+        DateUtils.formatMoney(bundle.totalBalanceAllBanks)
+    }
 
     val stats = remember(bundle.transactions, bundle.bajar, bundle.meals, selectedYearMonth) {
         var income = 0.0
@@ -165,31 +212,48 @@ fun DashboardScreen(
                 mealCount++
             }
         }
+        val totalExpense = genExp + bajarExp
+        val net = income - totalExpense
+        val mealRate = if (mealsSum > 0.0) bajarExp / mealsSum else 0.0
+        val denominator = maxOf(income, totalExpense, 1.0)
         DashboardMonthlyStats(
-            income = income,
-            generalExpense = genExp,
-            bajarExpense = bajarExp,
-            totalMeals = mealsSum,
-            mealDaysCount = mealCount,
-            bajarTripsCount = bajarCount,
+            formattedIncome = DateUtils.formatMoney(income),
+            formattedGeneralExpense = DateUtils.formatMoney(genExp),
+            formattedBajarExpense = DateUtils.formatMoney(bajarExp),
+            formattedTotalExpense = DateUtils.formatMoney(totalExpense),
+            formattedNet = DateUtils.formatMoney(net, showSign = true),
+            formattedTotalMeals = DateUtils.formatMealCount(mealsSum),
+            formattedMealRate = if (mealsSum > 0.0) DateUtils.formatMoney(mealRate) else "৳ 0",
+            mealSubLabel = "$mealCount meal days • $bajarCount bajar trips",
+            incomeProgress = (income / denominator).toFloat().coerceIn(0f, 1f),
+            generalExpenseProgress = (genExp / denominator).toFloat().coerceIn(0f, 1f),
+            bajarExpenseProgress = (bajarExp / denominator).toFloat().coerceIn(0f, 1f),
         )
     }
-    val monthIncome = stats.income
-    val monthGeneralExpense = stats.generalExpense
-    val monthBajarExpense = stats.bajarExpense
-    val monthTotalExpense = stats.totalExpense
-    val monthNet = stats.net
-    val totalMeals = stats.totalMeals
-    val mealRate = stats.mealRate
+
+    val bankCardItems = remember(bundle.bankSummaries) {
+        bundle.bankSummaries.map { summary ->
+            DashboardBankCardItem(
+                bank = summary.bank,
+                typeLabel = BankAccountType.fromRaw(summary.bank.accountType).label,
+                formattedBalance = DateUtils.formatMoney(summary.currentBalance),
+                formattedFlowSummary = "+${DateUtils.formatMoney(summary.totalIncome)}  -${DateUtils.formatMoney(summary.totalGeneralExpense + summary.totalBajarExpense)}",
+            )
+        }
+    }
 
     val recentItems = remember(bundle.transactions, bundle.bajar, bundle.meals) {
         val list = ArrayList<RecentFeedItem>(14)
         bundle.transactions.take(6).forEach { tx ->
+            val isInc = tx.type == TransactionType.INCOME.name
+            val shortDate = DateUtils.epochDayToShortDate(tx.dateEpochDay)
+            val sub = if (!tx.note.isNullOrBlank()) "$shortDate • ${tx.bankName} • ${tx.note}" else "$shortDate • ${tx.bankName}"
+            val amt = DateUtils.formatMoney(tx.amount)
             list += RecentFeedItem.Tx(
-                title = tx.category,
-                subtitle = "${tx.bankName}${if (!tx.note.isNullOrBlank()) " • ${tx.note}" else ""}",
-                amount = tx.amount,
-                isIncome = tx.type == TransactionType.INCOME.name,
+                isIncome = isInc,
+                displayTitle = tx.category,
+                displaySubtitle = sub,
+                displayAmount = if (isInc) "+$amt" else "-$amt",
                 epochDay = tx.dateEpochDay,
                 createdMillis = tx.createdAt.epochMillisFast,
                 key = "tx_${tx.id}"
@@ -197,18 +261,20 @@ fun DashboardScreen(
         }
         bundle.bajar.take(4).forEach { b ->
             list += RecentFeedItem.Bajar(
-                title = b.itemTitle,
-                subtitle = "Bajar • ${b.bankName}",
-                amount = b.amount,
+                displayTitle = b.itemTitle,
+                displaySubtitle = "${DateUtils.epochDayToShortDate(b.dateEpochDay)} • Bajar • ${b.bankName}",
+                displayAmount = "-${DateUtils.formatMoney(b.amount)}",
                 epochDay = b.dateEpochDay,
                 createdMillis = b.createdAt.epochMillisFast,
                 key = "bajar_${b.id}"
             )
         }
         bundle.meals.take(4).forEach { m ->
+            val shortDate = DateUtils.epochDayToShortDate(m.dateEpochDay)
             list += RecentFeedItem.Meal(
-                totalMeals = m.totalMeals,
-                detail = "B:${DateUtils.formatMealCount(m.breakfastCount)} • L:${DateUtils.formatMealCount(m.lunchCount)} • D:${DateUtils.formatMealCount(m.dinnerCount)}",
+                displayTitle = "Daily Meal Count",
+                displaySubtitle = "$shortDate • B:${DateUtils.formatMealCount(m.breakfastCount)} • L:${DateUtils.formatMealCount(m.lunchCount)} • D:${DateUtils.formatMealCount(m.dinnerCount)}",
+                displayAmount = "${DateUtils.formatMealCount(m.totalMeals)} meals",
                 epochDay = m.dateEpochDay,
                 createdMillis = m.createdAt.epochMillisFast,
                 key = "meal_${m.id}"
@@ -220,405 +286,406 @@ fun DashboardScreen(
         ).take(8)
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    val scrollState = rememberScrollState()
+    val smoothScroll = rememberSmoothScrollConnection(scrollState)
+    val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
+    val bankScrollState = rememberScrollState()
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val cardMetrics = rememberFastCardMetrics()
+    val incomePainter = rememberVectorPainter(Icons.Rounded.ArrowDownward)
+    val expensePainter = rememberVectorPainter(Icons.Rounded.ArrowUpward)
+    val mealPainter = rememberVectorPainter(Icons.Rounded.Restaurant)
+    val bajarPainter = rememberVectorPainter(Icons.Rounded.ShoppingBasket)
+
+    Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(smoothScroll)
+            .verticalScroll(scrollState, flingBehavior = silkyFling)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         // Top Editorial Bar
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (!userName.isNullOrBlank()) "Hi, ${userName.substringBefore(" ")}" else "Nazmun Manager",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (!userName.isNullOrBlank()) "Hi, ${userName.substringBefore(" ")}" else "Nazmun Manager",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Your financial & meal command center",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fastRoundedBg(
+                            if (hasSheetsConfigured) IncomeGreenBg else MaterialTheme.colorScheme.surfaceVariant,
+                            cornerRadiusDp = 12.dp
+                        )
+                        .clickable(
+                            interactionSource = null,
+                            indication = InstantPressIndication,
+                            role = Role.Button,
+                            onClick = onOpenSheetsDialog
+                        )
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .testTag("dashboard_sheets_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TableChart,
+                        contentDescription = "Google Sheets Sync",
+                        tint = if (hasSheetsConfigured) IncomeGreen else mutedColor,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = "Your financial & meal command center",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Spacer(modifier = Modifier.width(6.dp))
+                    FastText(
+                        text = "Sheets",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (hasSheetsConfigured) IncomeGreen else mutedColor
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        color = if (hasSheetsConfigured) IncomeGreenBg else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpenSheetsDialog() }
-                            .testTag("dashboard_sheets_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.TableChart,
-                                contentDescription = "Google Sheets Sync",
-                                tint = if (hasSheetsConfigured) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Sheets",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (hasSheetsConfigured) IncomeGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("sign_out_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = "Sign out",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.testTag("sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = "Sign out",
+                        tint = mutedColor
+                    )
                 }
             }
         }
 
         // Month Selector
-        item {
-            MonthSelectorBar(
-                yearMonth = selectedYearMonth,
-                onPrevMonth = onPrevMonth,
-                onNextMonth = onNextMonth,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        MonthSelectorBar(
+            yearMonth = selectedYearMonth,
+            onPrevMonth = onPrevMonth,
+            onNextMonth = onNextMonth,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         // Hero Net Balance Card
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(listOf(EmeraldDeep, EmeraldPrimary))
-                    )
-                    .drawBehind {
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.08f),
-                            radius = size.minDimension * 0.55f,
-                            center = Offset(size.width * 0.92f, size.height * 0.15f)
-                        )
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.05f),
-                            radius = size.minDimension * 0.35f,
-                            center = Offset(size.width * 0.1f, size.height * 0.95f)
-                        )
-                    }
-                    .padding(20.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Total Balance Across ${bundle.banks.size} Bank(s)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.8f)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = DateUtils.formatMoney(bundle.totalBalanceAllBanks),
-                                style = MaterialTheme.typography.displaySmall.copy(
-                                    fontFamily = JetBrainsMono,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = Color.White
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenEntry,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.testTag("hero_quick_entry_button")
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Entry")
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HeroStatPill(
-                            label = "Month Income",
-                            value = DateUtils.formatMoney(monthIncome),
-                            modifier = Modifier.weight(1f)
-                        )
-                        HeroStatPill(
-                            label = "Month Khoroch",
-                            value = DateUtils.formatMoney(monthTotalExpense),
-                            modifier = Modifier.weight(1f)
-                        )
-                        HeroStatPill(
-                            label = "Net",
-                            value = DateUtils.formatMoney(monthNet, showSign = true),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    shape = HeroCardShape
+                    clip = true
                 }
-            }
-        }
-
-        // Multi-Bank Balances Section
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                .background(HeroGradientBrush)
+                .drawBehind {
+                    drawCircle(
+                        color = HeroCircleLight,
+                        radius = size.minDimension * 0.55f,
+                        center = Offset(size.width * 0.92f, size.height * 0.15f)
+                    )
+                    drawCircle(
+                        color = HeroCircleSoft,
+                        radius = size.minDimension * 0.35f,
+                        center = Offset(size.width * 0.1f, size.height * 0.95f)
+                    )
+                }
+                .padding(20.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Banks & Wallets",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    TextButton(
-                        onClick = {
-                            editingBank = null
-                            showBankDialog = true
-                        },
-                        modifier = Modifier.testTag("dashboard_add_bank_button")
+                    Column {
+                        FastText(
+                            text = "Total Balance Across ${bundle.banks.size} Bank(s)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.8f)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FastText(
+                            text = totalBalanceFormatted,
+                            style = MonoDisplaySmallBold,
+                            color = Color.White
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onOpenEntry,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("hero_quick_entry_button")
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add Bank")
+                        Text("Entry")
                     }
                 }
 
-                if (bundle.bankSummaries.isEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    HeroStatPill(
+                        label = "Month Income",
+                        value = stats.formattedIncome,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HeroStatPill(
+                        label = "Month Khoroch",
+                        value = stats.formattedTotalExpense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HeroStatPill(
+                        label = "Net",
+                        value = stats.formattedNet,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Multi-Bank Balances Section
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Banks & Wallets",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                TextButton(
+                    onClick = {
+                        editingBank = null
+                        showBankDialog = true
+                    },
+                    modifier = Modifier.testTag("dashboard_add_bank_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Add Bank")
+                }
+            }
+
+            if (bankCardItems.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner16, cardMetrics.stroke1)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = {
                                 editingBank = null
                                 showBankDialog = true
                             }
+                        )
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = CircleShape,
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text("Add your first Bank or Wallet", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    "Create Cash, bKash, Nagad, or Bank accounts to auto-track balances.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     }
-                } else {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(bundle.bankSummaries, key = { it.bank.id }) { summary ->
-                            BankAccountCard(
-                                summary = summary,
-                                onClick = {
-                                    editingBank = summary.bank
-                                    showBankDialog = true
-                                }
-                            )
-                        }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        FastText("Add your first Bank or Wallet", MaterialTheme.typography.titleSmall, onSurfaceColor)
+                        FastText(
+                            "Create Cash, bKash, Nagad, or Bank accounts to auto-track balances.",
+                            MaterialTheme.typography.bodySmall,
+                            mutedColor
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(bankScrollState, flingBehavior = silkyFling)
+                ) {
+                    bankCardItems.forEach { item ->
+                        BankAccountCard(
+                            item = item,
+                            metrics = cardMetrics,
+                            onClick = {
+                                editingBank = item.bank
+                                showBankDialog = true
+                            }
+                        )
                     }
                 }
             }
         }
 
         // Separate Monthly Cashflow Breakdown Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Monthly Expense Breakdown",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    val denominator = maxOf(monthIncome, monthTotalExpense, 1.0)
-                    BreakdownProgressRow(
-                        label = "General Khoroch",
-                        amount = monthGeneralExpense,
-                        progress = (monthGeneralExpense / denominator).toFloat().coerceIn(0f, 1f),
-                        color = ExpenseCoral
-                    )
-                    BreakdownProgressRow(
-                        label = "Bajar Khoroch",
-                        amount = monthBajarExpense,
-                        progress = (monthBajarExpense / denominator).toFloat().coerceIn(0f, 1f),
-                        color = BajarAmber
-                    )
-                    BreakdownProgressRow(
-                        label = "Income Received",
-                        amount = monthIncome,
-                        progress = (monthIncome / denominator).toFloat().coerceIn(0f, 1f),
-                        color = IncomeGreen
-                    )
-                }
-            }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner20, cardMetrics.stroke1)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FastText(
+                text = "Monthly Expense Breakdown",
+                style = MaterialTheme.typography.titleMedium,
+                color = onSurfaceColor
+            )
+            BreakdownProgressRow(
+                label = "General Khoroch",
+                formattedAmount = stats.formattedGeneralExpense,
+                progress = stats.generalExpenseProgress,
+                color = ExpenseCoral,
+                labelColor = onSurfaceColor
+            )
+            BreakdownProgressRow(
+                label = "Bajar Khoroch",
+                formattedAmount = stats.formattedBajarExpense,
+                progress = stats.bajarExpenseProgress,
+                color = BajarAmber,
+                labelColor = onSurfaceColor
+            )
+            BreakdownProgressRow(
+                label = "Income Received",
+                formattedAmount = stats.formattedIncome,
+                progress = stats.incomeProgress,
+                color = IncomeGreen,
+                labelColor = onSurfaceColor
+            )
         }
 
         // Separate Meal & Bajar Hishab Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable { onOpenMeals() }
-                    .testTag("dashboard_meal_card")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner20, cardMetrics.stroke1)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onOpenMeals
+                )
+                .padding(16.dp)
+                .testTag("dashboard_meal_card"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .fastBgRect(MealTealBg, cardMetrics.corner12),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                color = MealTealBg,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = MealTeal)
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Meal & Bajar Hishab", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "${stats.mealDaysCount} meal days • ${stats.bajarTripsCount} bajar trips",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        TextButton(onClick = onOpenMeals) {
-                            Text("View All")
-                        }
+                        Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = MealTeal)
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        MiniMetricTile(
-                            label = "Total Meals",
-                            value = DateUtils.formatMealCount(totalMeals),
-                            accentColor = MealTeal,
-                            bgColor = MealTealBg,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MiniMetricTile(
-                            label = "Bajar Cost",
-                            value = DateUtils.formatMoney(monthBajarExpense),
-                            accentColor = BajarAmber,
-                            bgColor = BajarAmberBg,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MiniMetricTile(
-                            label = "Meal Rate",
-                            value = if (totalMeals > 0) DateUtils.formatMoney(mealRate) else "৳ 0",
-                            accentColor = EmeraldPrimary,
-                            bgColor = IncomeGreenBg,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        FastText("Meal & Bajar Hishab", MaterialTheme.typography.titleMedium, onSurfaceColor)
+                        FastText(stats.mealSubLabel, MaterialTheme.typography.bodySmall, mutedColor)
                     }
                 }
+                TextButton(onClick = onOpenMeals) {
+                    Text("View All")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MiniMetricTile(
+                    label = "Total Meals",
+                    value = stats.formattedTotalMeals,
+                    accentColor = MealTeal,
+                    bgColor = MealTealBg,
+                    metrics = cardMetrics,
+                    modifier = Modifier.weight(1f)
+                )
+                MiniMetricTile(
+                    label = "Bajar Cost",
+                    value = stats.formattedBajarExpense,
+                    accentColor = BajarAmber,
+                    bgColor = BajarAmberBg,
+                    metrics = cardMetrics,
+                    modifier = Modifier.weight(1f)
+                )
+                MiniMetricTile(
+                    label = "Meal Rate",
+                    value = stats.formattedMealRate,
+                    accentColor = EmeraldPrimary,
+                    bgColor = IncomeGreenBg,
+                    metrics = cardMetrics,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
         // Recent Activity Header
-        item {
-            Text(
-                text = "Recent Activity",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-        }
+        Text(
+            text = "Recent Activity",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
 
         if (recentItems.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("No entries yet", style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "Tap Entry below to add your first Income, Khoroch, Meal, or Bajar.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner16, cardMetrics.stroke1)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                FastText("No entries yet", MaterialTheme.typography.titleMedium, onSurfaceColor)
+                Spacer(modifier = Modifier.height(4.dp))
+                FastText(
+                    "Tap Entry below to add your first Income, Khoroch, Meal, or Bajar.",
+                    MaterialTheme.typography.bodySmall,
+                    mutedColor
+                )
             }
         } else {
-            items(
-                items = recentItems,
-                key = { it.key },
-                contentType = { item ->
-                    when (item) {
-                        is RecentFeedItem.Tx -> "tx"
-                        is RecentFeedItem.Bajar -> "bajar"
-                        is RecentFeedItem.Meal -> "meal"
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                recentItems.forEach { item ->
+                    val (p, cf) = when (item) {
+                        is RecentFeedItem.Tx -> if (item.isIncome) incomePainter to IncomeColorFilter else expensePainter to ExpenseColorFilter
+                        is RecentFeedItem.Bajar -> bajarPainter to BajarColorFilter
+                        is RecentFeedItem.Meal -> mealPainter to MealColorFilter
                     }
+                    RecentItemRow(
+                        item = item,
+                        metrics = cardMetrics,
+                        painter = p,
+                        colorFilter = cf,
+                        surfaceColor = surfaceColor,
+                        borderColor = borderColor,
+                        titleColor = onSurfaceColor,
+                        mutedColor = mutedColor
+                    )
                 }
-            ) { item ->
-                RecentItemRow(item)
             }
         }
     }
@@ -642,124 +709,124 @@ fun DashboardScreen(
 
 @Composable
 private fun HeroStatPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        color = Color.White.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(14.dp),
+    Column(
         modifier = modifier
+            .fastRoundedBg(HeroOverlayWhite, cornerRadiusDp = 14.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.8f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        FastText(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.8f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        FastText(
+            text = value,
+            style = MonoLabelLargeBold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun BankAccountCard(summary: BankSummary, onClick: () -> Unit) {
-    val (start, end) = bankAccentColors(summary.bank.accentColorKey)
-    Box(
+private fun BankAccountCard(
+    item: DashboardBankCardItem,
+    metrics: FastCardMetrics,
+    onClick: () -> Unit,
+) {
+    val brush = remember(item.bank.accentColorKey) {
+        val (start, end) = bankAccentColors(item.bank.accentColorKey)
+        Brush.linearGradient(listOf(start, end))
+    }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .width(196.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(start, end)))
-            .clickable { onClick() }
+            .drawBehind {
+                drawRoundRect(brush = brush, cornerRadius = metrics.corner20)
+            }
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .padding(16.dp)
-            .testTag("bank_card_${summary.bank.id}")
+            .testTag("bank_card_${item.bank.id}")
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .fastRoundedBg(HeroBadgeWhite, cornerRadiusDp = 8.dp)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = BankAccountType.fromRaw(summary.bank.accountType).label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-                Icon(
-                    imageVector = bankTypeIcon(summary.bank.accountType),
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(20.dp)
+                FastText(
+                    text = item.typeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White
                 )
             }
-
-            Text(
-                text = summary.bank.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = DateUtils.formatMoney(summary.currentBalance),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White
-            )
-            Text(
-                text = "+${DateUtils.formatMoney(summary.totalIncome)}  -${DateUtils.formatMoney(summary.totalGeneralExpense + summary.totalBajarExpense)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            Icon(
+                imageVector = bankTypeIcon(item.bank.accountType),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.size(20.dp)
             )
         }
+
+        FastText(
+            text = item.bank.name,
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        FastText(
+            text = item.formattedBalance,
+            style = MonoTitleLargeBold,
+            color = Color.White
+        )
+        FastText(
+            text = item.formattedFlowSummary,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
 private fun BreakdownProgressRow(
     label: String,
-    amount: Double,
+    formattedAmount: String,
     progress: Float,
     color: Color,
+    labelColor: Color,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = DateUtils.formatMoney(amount),
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMono),
-                color = color
-            )
+            FastText(label, MaterialTheme.typography.bodyMedium, labelColor)
+            FastText(formattedAmount, MonoTitleSmallBold, color)
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            color = color,
+        FastProgressBar(
+            progress = progress,
+            fillColor = color,
             trackColor = color.copy(alpha = 0.15f),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
         )
     }
 }
@@ -770,104 +837,95 @@ private fun MiniMetricTile(
     value: String,
     accentColor: Color,
     bgColor: Color,
+    metrics: FastCardMetrics,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        color = bgColor,
-        shape = RoundedCornerShape(14.dp),
+    Column(
         modifier = modifier
+            .fastBgRect(bgColor, metrics.corner14)
+            .padding(10.dp)
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = accentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = accentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        FastText(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = accentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        FastText(
+            text = value,
+            style = MonoTitleMediumBold,
+            color = accentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun RecentItemRow(item: RecentFeedItem) {
-    val (icon, tint, bg) = when (item) {
-        is RecentFeedItem.Tx -> if (item.isIncome) {
-            Triple(Icons.Rounded.ArrowDownward, IncomeGreen, IncomeGreenBg)
-        } else {
-            Triple(Icons.Rounded.ArrowUpward, ExpenseCoral, ExpenseCoralBg)
-        }
-        is RecentFeedItem.Bajar -> Triple(Icons.Rounded.ShoppingBasket, BajarAmber, BajarAmberBg)
-        is RecentFeedItem.Meal -> Triple(Icons.Rounded.Restaurant, MealTeal, MealTealBg)
+private fun RecentItemRow(
+    item: RecentFeedItem,
+    metrics: FastCardMetrics,
+    painter: Painter,
+    colorFilter: ColorFilter,
+    surfaceColor: Color,
+    borderColor: Color,
+    titleColor: Color,
+    mutedColor: Color,
+) {
+    val tint = when (item) {
+        is RecentFeedItem.Tx -> if (item.isIncome) IncomeGreen else ExpenseCoral
+        is RecentFeedItem.Bajar -> BajarAmber
+        is RecentFeedItem.Meal -> MealTeal
+    }
+    val bg = when (item) {
+        is RecentFeedItem.Tx -> if (item.isIncome) IncomeGreenBg else ExpenseCoralBg
+        is RecentFeedItem.Bajar -> BajarAmberBg
+        is RecentFeedItem.Meal -> MealTealBg
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .drawBehind {
+                drawRoundRect(color = surfaceColor, cornerRadius = metrics.corner16)
+                drawRoundRect(color = borderColor, cornerRadius = metrics.corner16, style = metrics.stroke1)
+                drawLeftBadgeWithPainter(
+                    badgeLeftPx = metrics.badgeLeft14Px,
+                    badgeSize = metrics.badgeSize42,
+                    badgeCorner = metrics.corner12,
+                    badgeBg = bg,
+                    painter = painter,
+                    iconSize = metrics.iconSize24,
+                    iconFilter = colorFilter
+                )
+            }
+            .padding(start = 68.dp, end = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = bg,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.size(42.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = tint)
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when (item) {
-                        is RecentFeedItem.Tx -> item.title
-                        is RecentFeedItem.Bajar -> item.title
-                        is RecentFeedItem.Meal -> "Daily Meal Count"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = when (item) {
-                        is RecentFeedItem.Tx -> "${DateUtils.epochDayToShortDate(item.epochDay)} • ${item.subtitle}"
-                        is RecentFeedItem.Bajar -> "${DateUtils.epochDayToShortDate(item.epochDay)} • ${item.subtitle}"
-                        is RecentFeedItem.Meal -> "${DateUtils.epochDayToShortDate(item.epochDay)} • ${item.detail}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = when (item) {
-                    is RecentFeedItem.Tx -> if (item.isIncome) "+${DateUtils.formatMoney(item.amount)}" else "-${DateUtils.formatMoney(item.amount)}"
-                    is RecentFeedItem.Bajar -> "-${DateUtils.formatMoney(item.amount)}"
-                    is RecentFeedItem.Meal -> "${DateUtils.formatMealCount(item.totalMeals)} meals"
-                },
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = tint
+        Column(modifier = Modifier.weight(1f)) {
+            FastText(
+                text = item.displayTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            FastText(
+                text = item.displaySubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        FastText(
+            text = item.displayAmount,
+            style = MonoTitleSmallBold,
+            color = tint
+        )
     }
 }

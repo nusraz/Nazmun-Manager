@@ -9,10 +9,7 @@ import com.example.model.ReportCategoryFilter
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
 import com.example.model.epochMillisFast
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.util.Locale
-import kotlin.math.abs
 
 enum class StatementEntryKind(val label: String) {
     INCOME("INCOME"),
@@ -32,6 +29,23 @@ data class StatementLedgerRow(
     val debit: Double,
     val credit: Double,
     val runningNet: Double,
+    val dateAndBankLabel: String = "$dateLabel • $bankName",
+    val signedAmountLabel: String = if (kind == StatementEntryKind.INCOME) {
+        DateUtils.formatMoney(credit, showSign = true)
+    } else {
+        DateUtils.formatMoney(-debit)
+    },
+    val runningNetLabel: String = "Net: ${DateUtils.formatMoney(runningNet, showSign = true)}",
+    val debitLabel: String = DateUtils.formatMoney(debit),
+)
+
+@Immutable
+data class StatementMealRow(
+    val id: String,
+    val dateLabel: String,
+    val breakdownLabel: String,
+    val totalLabel: String,
+    val note: String?,
 )
 
 @Immutable
@@ -41,6 +55,17 @@ data class CategoryBreakdownItem(
     val entryCount: Int,
     val sharePercent: Double,
     val entries: List<StatementLedgerRow>,
+    val formattedTotal: String = DateUtils.formatMoney(totalAmount),
+    val summarySubtitle: String = "${if (entryCount == 1) "1 entry" else "$entryCount entries"} • ${String.format(Locale.US, "%.1f%%", sharePercent)} of outflow • Tap for details",
+    val progressFraction: Float = (sharePercent / 100.0).toFloat().coerceIn(0f, 1f),
+)
+
+@Immutable
+data class StatementBankRow(
+    val id: String,
+    val name: String,
+    val accountType: String,
+    val formattedBalance: String,
 )
 
 @Immutable
@@ -61,21 +86,28 @@ data class FinancialStatementData(
     val categoryBreakdowns: List<CategoryBreakdownItem>,
     val ledgerRows: List<StatementLedgerRow>,
     val meals: List<MealLog>,
+    val mealRows: List<StatementMealRow> = emptyList(),
+    val bankRows: List<StatementBankRow> = emptyList(),
+    val formattedIncome: String = DateUtils.formatMoney(totalIncome),
+    val formattedGeneralExpense: String = DateUtils.formatMoney(totalGeneralExpense),
+    val formattedBajarExpense: String = DateUtils.formatMoney(totalBajarExpense),
+    val formattedNetCashflow: String = DateUtils.formatMoney(netCashflow, showSign = true),
+    val formattedTotalMeals: String = DateUtils.formatMealCount(totalMeals),
+    val formattedMealDays: String = "${meals.size} days",
+    val formattedMealRate: String = if (totalMeals > 0) "${DateUtils.formatMoney(mealRate)} / meal" else "N/A",
 ) {
     val totalOutflow: Double get() = totalGeneralExpense + totalBajarExpense
     val totalEntryCount: Int
         get() = when (categoryFilter) {
             ReportCategoryFilter.ALL -> ledgerRows.size + meals.size
-            ReportCategoryFilter.ENTRIES -> ledgerRows.size
+            ReportCategoryFilter.ENTRIES,
+            ReportCategoryFilter.INCOME,
+            ReportCategoryFilter.KHOROCH -> ledgerRows.size
             ReportCategoryFilter.MEALS -> meals.size
         }
 }
 
 object StatementBuilder {
-
-    private val pdfAmountFmtLocal = ThreadLocal.withInitial {
-        DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US))
-    }
 
     fun build(
         periodMode: ReportPeriodMode,
@@ -155,6 +187,11 @@ object StatementBuilder {
             val dateLabel = dateLabelCache.getOrPut(item.dateEpochDay) {
                 DateUtils.epochDayToDisplayDate(item.dateEpochDay)
             }
+            val signedAmountLabel = if (item.kind == StatementEntryKind.INCOME) {
+                DateUtils.formatMoney(item.credit, showSign = true)
+            } else {
+                DateUtils.formatMoney(-item.debit)
+            }
             StatementLedgerRow(
                 id = item.id,
                 dateEpochDay = item.dateEpochDay,
@@ -165,7 +202,11 @@ object StatementBuilder {
                 bankName = item.bankName,
                 debit = item.debit,
                 credit = item.credit,
-                runningNet = running
+                runningNet = running,
+                dateAndBankLabel = "$dateLabel • ${item.bankName}",
+                signedAmountLabel = signedAmountLabel,
+                runningNetLabel = "Net: ${DateUtils.formatMoney(running, showSign = true)}",
+                debitLabel = DateUtils.formatMoney(item.debit),
             )
         }
 
@@ -188,12 +229,17 @@ object StatementBuilder {
             .map { (cat, rows) ->
                 val catTotal = rows.sumOf { it.debit }
                 val share = if (totalOutflow > 0.0) (catTotal / totalOutflow) * 100.0 else 0.0
+                val countStr = if (rows.size == 1) "1 entry" else "${rows.size} entries"
+                val shareStr = "${DateUtils.formatGroupedNumber(share, 1)}%"
                 CategoryBreakdownItem(
                     category = cat,
                     totalAmount = catTotal,
                     entryCount = rows.size,
                     sharePercent = share,
-                    entries = rows
+                    entries = rows,
+                    formattedTotal = DateUtils.formatMoney(catTotal),
+                    summarySubtitle = "$countStr • $shareStr of outflow • Tap for details",
+                    progressFraction = (share / 100.0).toFloat().coerceIn(0f, 1f),
                 )
             }
             .sortedByDescending { it.totalAmount }
@@ -206,9 +252,31 @@ object StatementBuilder {
                 .thenByDescending { it.id }
         )
 
-        return FinancialStatementData(
+        val mealRows = sortedMeals.map { meal ->
+            val dateLabel = dateLabelCache.getOrPut(meal.dateEpochDay) {
+                DateUtils.epochDayToDisplayDate(meal.dateEpochDay)
+            }
+            StatementMealRow(
+                id = "meal_${meal.id}",
+                dateLabel = dateLabel,
+                breakdownLabel = "B: ${DateUtils.formatMealCount(meal.breakfastCount)}  •  L: ${DateUtils.formatMealCount(meal.lunchCount)}  •  D: ${DateUtils.formatMealCount(meal.dinnerCount)}",
+                totalLabel = "${DateUtils.formatMealCount(meal.totalMeals)} meals",
+                note = meal.note?.takeIf { it.isNotBlank() },
+            )
+        }
+
+        val bankRows = bankSummaries.map { bs ->
+            StatementBankRow(
+                id = bs.bank.id,
+                name = bs.bank.name,
+                accountType = bs.bank.accountType,
+                formattedBalance = DateUtils.formatMoney(bs.currentBalance)
+            )
+        }
+
+        val base = FinancialStatementData(
             periodMode = periodMode,
-            categoryFilter = categoryFilter,
+            categoryFilter = ReportCategoryFilter.ALL,
             periodTitle = periodTitle,
             accountHolder = accountHolder?.takeIf { it.isNotBlank() } ?: "Primary Account",
             totalIncome = totalIncome,
@@ -222,15 +290,94 @@ object StatementBuilder {
             categoryTotals = categoryTotals,
             categoryBreakdowns = categoryBreakdowns,
             ledgerRows = ledgerRows,
-            meals = sortedMeals
+            meals = sortedMeals,
+            mealRows = mealRows,
+            bankRows = bankRows,
+            formattedIncome = DateUtils.formatMoney(totalIncome),
+            formattedGeneralExpense = DateUtils.formatMoney(totalGeneralExpense),
+            formattedBajarExpense = DateUtils.formatMoney(totalBajarExpense),
+            formattedNetCashflow = DateUtils.formatMoney(netCashflow, showSign = true),
+            formattedTotalMeals = DateUtils.formatMealCount(totalMeals),
+            formattedMealDays = "${sortedMeals.size} days",
+            formattedMealRate = if (totalMeals > 0) "${DateUtils.formatMoney(mealRate)} / meal" else "N/A",
         )
+        return applyCategoryFilter(base, categoryFilter)
+    }
+
+    fun applyCategoryFilter(
+        base: FinancialStatementData,
+        categoryFilter: ReportCategoryFilter,
+    ): FinancialStatementData {
+        if (base.categoryFilter == categoryFilter) return base
+        return when (categoryFilter) {
+            ReportCategoryFilter.ALL,
+            ReportCategoryFilter.ENTRIES,
+            ReportCategoryFilter.MEALS -> base.copy(categoryFilter = categoryFilter)
+
+            ReportCategoryFilter.INCOME -> {
+                val filteredChrono = base.ledgerRows
+                    .asReversed()
+                    .filter { it.kind == StatementEntryKind.INCOME }
+                var running = 0.0
+                val recomputedDesc = ArrayList<StatementLedgerRow>(filteredChrono.size)
+                filteredChrono.forEach { row ->
+                    running += row.credit
+                    recomputedDesc.add(
+                        row.copy(
+                            runningNet = running,
+                            runningNetLabel = "Net: ${DateUtils.formatMoney(running, showSign = true)}"
+                        )
+                    )
+                }
+                recomputedDesc.reverse()
+                base.copy(
+                    categoryFilter = ReportCategoryFilter.INCOME,
+                    totalGeneralExpense = 0.0,
+                    totalBajarExpense = 0.0,
+                    netCashflow = base.totalIncome,
+                    categoryTotals = emptyList(),
+                    categoryBreakdowns = emptyList(),
+                    ledgerRows = recomputedDesc,
+                    formattedGeneralExpense = DateUtils.formatMoney(0.0),
+                    formattedBajarExpense = DateUtils.formatMoney(0.0),
+                    formattedNetCashflow = DateUtils.formatMoney(base.totalIncome, showSign = true)
+                )
+            }
+
+            ReportCategoryFilter.KHOROCH -> {
+                val filteredChrono = base.ledgerRows
+                    .asReversed()
+                    .filter { it.kind != StatementEntryKind.INCOME }
+                var running = 0.0
+                val recomputedDesc = ArrayList<StatementLedgerRow>(filteredChrono.size)
+                filteredChrono.forEach { row ->
+                    running -= row.debit
+                    recomputedDesc.add(
+                        row.copy(
+                            runningNet = running,
+                            runningNetLabel = "Net: ${DateUtils.formatMoney(running, showSign = true)}"
+                        )
+                    )
+                }
+                recomputedDesc.reverse()
+                val outflow = base.totalGeneralExpense + base.totalBajarExpense
+                base.copy(
+                    categoryFilter = ReportCategoryFilter.KHOROCH,
+                    totalIncome = 0.0,
+                    netCashflow = -outflow,
+                    ledgerRows = recomputedDesc,
+                    formattedIncome = DateUtils.formatMoney(0.0),
+                    formattedNetCashflow = DateUtils.formatMoney(-outflow, showSign = true)
+                )
+            }
+        }
     }
 
     fun formatPdfAmount(amount: Double, showSign: Boolean = false): String {
-        val formatted = pdfAmountFmtLocal.get()!!.format(abs(amount))
+        val formatted = DateUtils.formatGroupedNumber(amount, 2)
         return when {
-            amount < 0 -> "-Tk $formatted"
-            showSign && amount > 0 -> "+Tk $formatted"
+            amount < 0 && formatted != "0" -> "-Tk $formatted"
+            showSign && amount > 0 && formatted != "0" -> "+Tk $formatted"
             else -> "Tk $formatted"
         }
     }
@@ -243,6 +390,8 @@ object StatementBuilder {
         val categorySuffix = when (statement.categoryFilter) {
             ReportCategoryFilter.ALL -> ""
             ReportCategoryFilter.ENTRIES -> "entries_"
+            ReportCategoryFilter.INCOME -> "income_"
+            ReportCategoryFilter.KHOROCH -> "khoroch_"
             ReportCategoryFilter.MEALS -> "meals_"
         }
         return "Nazmun_Manager_Statement_${categorySuffix}${statement.periodMode.name.lowercase()}_$safePeriod.pdf"

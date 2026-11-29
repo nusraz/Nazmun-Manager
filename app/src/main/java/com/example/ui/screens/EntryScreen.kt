@@ -28,14 +28,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -60,6 +56,10 @@ import com.example.model.TransactionType
 import com.example.ui.components.AddEditBankDialog
 import com.example.ui.components.BankSelectorStrip
 import com.example.ui.components.DatePickerField
+import com.example.ui.components.InstantChoiceChip
+import com.example.ui.components.InstantSegmentedBar
+import com.example.ui.components.rememberSilkyFlingBehavior
+import com.example.ui.components.rememberSmoothScrollConnection
 import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
@@ -128,11 +128,16 @@ fun EntryScreen(
     var bajarEpochDay by remember { mutableLongStateOf(DateUtils.todayEpochDay()) }
     var bajarError by remember { mutableStateOf<String?>(null) }
 
+    val scrollState = rememberScrollState()
+    val smoothScroll = rememberSmoothScrollConnection(scrollState)
+    val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
+
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .nestedScroll(smoothScroll)
+            .verticalScroll(scrollState, flingBehavior = silkyFling)
             .padding(16.dp)
     ) {
         Column {
@@ -149,9 +154,8 @@ fun EntryScreen(
             onSelectTab = { activeTabState.value = it }
         )
 
-        ActiveEntryTabLayout(
-            activeTabState = activeTabState,
-            incomeExpenseContent = {
+        when (activeTabState.value) {
+            EntryTab.INCOME_EXPENSE -> {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(22.dp),
@@ -162,21 +166,16 @@ fun EntryScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                TransactionType.entries.forEachIndexed { idx, type ->
-                                    SegmentedButton(
-                                        selected = txType == type,
-                                        onClick = {
-                                            txType = type
-                                            txCategory = if (type == TransactionType.INCOME) "Salary" else "Transport"
-                                        },
-                                        shape = SegmentedButtonDefaults.itemShape(idx, TransactionType.entries.size),
-                                        modifier = Modifier.testTag("tx_type_${type.name.lowercase()}")
-                                    ) {
-                                        Text(if (type == TransactionType.INCOME) "Income (+)" else "Khoroch (-)")
-                                    }
-                                }
-                            }
+                            InstantSegmentedBar(
+                                options = TransactionType.entries,
+                                selected = txType,
+                                labelProvider = { if (it == TransactionType.INCOME) "Income (+)" else "Khoroch (-)" },
+                                onSelect = { type ->
+                                    txType = type
+                                    txCategory = if (type == TransactionType.INCOME) "Salary" else "Transport"
+                                },
+                                testTagProvider = { "tx_type_${it.name.lowercase()}" }
+                            )
 
                             OutlinedTextField(
                                 value = txAmount,
@@ -248,10 +247,10 @@ fun EntryScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 cats.forEach { cat ->
-                                    FilterChip(
+                                    InstantChoiceChip(
                                         selected = txCategory == cat,
-                                        onClick = { txCategory = cat },
-                                        label = { Text(cat) }
+                                        label = cat,
+                                        onClick = { txCategory = cat }
                                     )
                                 }
                             }
@@ -301,8 +300,8 @@ fun EntryScreen(
                             }
                     }
                 }
-            },
-            mealContent = {
+            }
+            EntryTab.MEAL -> {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(22.dp),
@@ -404,8 +403,8 @@ fun EntryScreen(
                             }
                     }
                 }
-            },
-            bajarContent = {
+            }
+            EntryTab.BAJAR -> {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(22.dp),
@@ -523,7 +522,7 @@ fun EntryScreen(
                     }
                 }
             }
-        )
+        }
     }
 
     if (showAddBankDialog) {
@@ -586,39 +585,11 @@ private fun EntryTabBar(
     activeTabState: State<EntryTab>,
     onSelectTab: (EntryTab) -> Unit,
 ) {
-    val activeTab = activeTabState.value
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        EntryTab.entries.forEachIndexed { idx, tab ->
-            SegmentedButton(
-                selected = activeTab == tab,
-                onClick = { onSelectTab(tab) },
-                shape = SegmentedButtonDefaults.itemShape(idx, EntryTab.entries.size),
-                modifier = Modifier.testTag("entry_tab_${tab.name.lowercase()}")
-            ) {
-                Text(tab.label, maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActiveEntryTabLayout(
-    activeTabState: State<EntryTab>,
-    incomeExpenseContent: @Composable () -> Unit,
-    mealContent: @Composable () -> Unit,
-    bajarContent: @Composable () -> Unit,
-) {
-    Layout(
-        content = {
-            incomeExpenseContent()
-            mealContent()
-            bajarContent()
-        }
-    ) { measurables, constraints ->
-        val idx = activeTabState.value.ordinal.coerceIn(0, measurables.lastIndex)
-        val placeable = measurables[idx].measure(constraints)
-        layout(placeable.width, placeable.height) {
-            placeable.place(0, 0)
-        }
-    }
+    InstantSegmentedBar(
+        options = EntryTab.entries,
+        selected = activeTabState.value,
+        labelProvider = { it.label },
+        onSelect = onSelectTab,
+        testTagProvider = { "entry_tab_${it.name.lowercase()}" }
+    )
 }

@@ -2,6 +2,7 @@ package com.example.ui.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -24,6 +25,26 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun isConfigErrorCancellation(message: String?): Boolean {
+    if (message.isNullOrBlank()) return false
+    val lower = message.lowercase()
+    return lower.contains("28444") ||
+        lower.contains("developer") ||
+        lower.contains("whitelist") ||
+        lower.contains("reauth") ||
+        lower.contains("sha") ||
+        lower.contains("signature") ||
+        lower.contains("config") ||
+        lower.contains("16:") ||
+        lower.contains("10:")
+}
 
 fun attemptAutoSignIn(
     context: Context,
@@ -50,15 +71,20 @@ fun attemptAutoSignIn(
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
         .build()
+    val credentialContext: Context = context.findActivity() ?: context
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(context, request).credential
+            val cred = credentialManager.getCredential(credentialContext, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(
+                val result = Firebase.auth.signInWithCredential(
                     GoogleAuthProvider.getCredential(token, null)
                 ).await()
-                onAuthSuccess()
+                if (result.user != null || Firebase.auth.currentUser != null) {
+                    onAuthSuccess()
+                } else {
+                    onUnauthenticated()
+                }
             } else {
                 onUnauthenticated()
             }
@@ -66,7 +92,8 @@ fun attemptAutoSignIn(
             onUnauthenticated()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("Auth", "Auto sign-in skipped: ${e.message}")
             onUnauthenticated()
         }
     }
@@ -92,21 +119,31 @@ fun onGoogleSignInClicked(
         .build()
     scope.launch {
         try {
-            val activity = context as? Activity
+            val activity = context.findActivity()
                 ?: throw IllegalStateException("Activity context required for Google Sign-In")
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(
+                val result = Firebase.auth.signInWithCredential(
                     GoogleAuthProvider.getCredential(token, null)
                 ).await()
-                onAuthSuccess()
+                if (result.user != null || Firebase.auth.currentUser != null) {
+                    onAuthSuccess()
+                } else {
+                    onAuthError("Sign-in completed but no Firebase user session was created.")
+                }
             } else {
                 onAuthError("Unexpected credential type returned.")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            if (isConfigErrorCancellation(e.message)) {
+                onAuthError(
+                    "Google Sign-In configuration error (${e.message}). Please rebuild with matching debug.keystore and google-services.json."
+                )
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials available on device", e)
             onAuthError("No Google account found on this device. Please add a Google account in device Settings and try again.")

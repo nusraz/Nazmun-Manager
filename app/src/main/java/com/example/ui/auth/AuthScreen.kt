@@ -57,9 +57,10 @@ import androidx.lifecycle.lifecycleScope
 @Composable
 fun AuthScreen(onAuthSuccess: () -> Unit) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val composeScope = rememberCoroutineScope()
-    val authScope = (context as? ComponentActivity)?.lifecycleScope ?: composeScope
-    val credentialManager = remember { CredentialManager.create(context) }
+    val authScope = (activity as? ComponentActivity)?.lifecycleScope ?: composeScope
+    val credentialManager = remember(context) { CredentialManager.create(activity ?: context) }
 
     var isLoading by remember { mutableStateOf(false) }
     var isCheckingAuto by remember { mutableStateOf(true) }

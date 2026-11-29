@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -27,16 +29,10 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,29 +48,38 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.model.BajarLog
 import com.example.model.FinanceTransaction
 import com.example.model.MealLog
 import com.example.model.ReportCategoryFilter
 import com.example.model.ReportPeriodMode
+import com.example.model.TransactionType
 import com.example.ui.components.CategoryDetailsBottomSheet
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.DateRangeSelectorSection
 import com.example.ui.components.EmptyStatementCard
+import com.example.ui.components.FastText
+import com.example.ui.components.InstantSegmentedBar
 import com.example.ui.components.MonthSelectorBar
 import com.example.ui.components.OutflowCategoryCard
 import com.example.ui.components.PdfStatementActionsCard
 import com.example.ui.components.StatementLedgerRowCard
 import com.example.ui.components.StatementMealRowCard
+import com.example.ui.components.fastBgRect
+import com.example.ui.components.fastCardSurface
+import com.example.ui.components.rememberFastCardMetrics
+import com.example.ui.components.rememberSilkyFlingBehavior
+import com.example.ui.components.rememberSmoothScrollConnection
 import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
-import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MealTeal
+import com.example.ui.theme.MonoTitleSmallBold
 import com.example.util.CategoryBreakdownItem
 import com.example.util.DateUtils
 import com.example.util.FinancialStatementData
@@ -218,8 +223,7 @@ fun ReportsScreen(
     val filteredBajar = baseReport.filteredBajar
     val filteredMeals = baseReport.filteredMeals
     val statement = remember(baseReport, categoryFilter) {
-        if (baseReport.statement.categoryFilter == categoryFilter) baseReport.statement
-        else baseReport.statement.copy(categoryFilter = categoryFilter)
+        StatementBuilder.applyCategoryFilter(baseReport.statement, categoryFilter)
     }
     var cachedPdfForStatement by remember { mutableStateOf<Pair<FinancialStatementData, File>?>(null) }
 
@@ -228,9 +232,12 @@ fun ReportsScreen(
     val visibleLedgerRows = remember(statement.ledgerRows, showAllStatementEntries) {
         if (showAllStatementEntries) statement.ledgerRows else statement.ledgerRows.take(3)
     }
-    val visibleMeals = remember(statement.meals, showAllMealEntries) {
-        if (showAllMealEntries) statement.meals else statement.meals.take(3)
+    val visibleMeals = remember(statement.mealRows, showAllMealEntries) {
+        if (showAllMealEntries) statement.mealRows else statement.mealRows.take(3)
     }
+    val listState = rememberLazyListState()
+    val smoothScroll = rememberSmoothScrollConnection(listState)
+    val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
 
     val savePdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
@@ -259,167 +266,176 @@ fun ReportsScreen(
         }
     }
 
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val cardMetrics = rememberFastCardMetrics()
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
+            flingBehavior = silkyFling,
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize()
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(smoothScroll)
         ) {
-        item {
-            Column {
-                Text("Reports & Statements", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = "Day, Month, Year & Date Range PDF statements, CSV & backups",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        item {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ReportPeriodMode.entries.forEachIndexed { index, m ->
-                    SegmentedButton(
-                        selected = mode == m,
-                        onClick = { mode = m },
-                        shape = SegmentedButtonDefaults.itemShape(index, ReportPeriodMode.entries.size),
-                        modifier = Modifier.testTag("report_mode_${m.name.lowercase()}")
-                    ) {
-                        Text(m.label)
-                    }
+            item(key = "header", contentType = "header") {
+                Column {
+                    FastText("Reports & Statements", MaterialTheme.typography.headlineMedium, titleColor)
+                    FastText(
+                        text = "Day, Month, Year & Date Range PDF statements, CSV & backups",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor
+                    )
                 }
             }
-        }
 
-        item {
-            when (mode) {
-                ReportPeriodMode.DAY -> DatePickerField(
-                    epochDay = selectedEpochDay,
-                    onDateSelected = onSelectEpochDay,
-                    label = "Statement Date"
-                )
-                ReportPeriodMode.MONTH -> MonthSelectorBar(
-                    yearMonth = selectedYearMonth,
-                    onPrevMonth = onPrevMonth,
-                    onNextMonth = onNextMonth,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                ReportPeriodMode.YEAR -> Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        IconButton(onClick = { onShiftYear(-1) }) {
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous year")
-                        }
-                        Text(
-                            text = selectedYear.toString(),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        IconButton(onClick = { onShiftYear(1) }) {
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next year")
-                        }
-                    }
-                }
-                ReportPeriodMode.RANGE -> DateRangeSelectorSection(
-                    startEpochDay = effectiveStart,
-                    endEpochDay = effectiveEnd,
-                    onSelectStart = onSelectRangeStart,
-                    onSelectEnd = onSelectRangeEnd,
-                    onApplyPreset = onApplyPresetRange
+            item(key = "mode_selector", contentType = "mode_selector") {
+                InstantSegmentedBar(
+                    options = ReportPeriodMode.entries,
+                    selected = mode,
+                    labelProvider = { it.label },
+                    onSelect = { mode = it },
+                    testTagProvider = { "report_mode_${it.name.lowercase()}" }
                 )
             }
-        }
 
-        // Professional PDF Statement Card
-        item {
-            PdfStatementActionsCard(
-                statement = statement,
-                selectedCategory = categoryFilter,
-                onSelectCategory = { categoryFilter = it },
-                isGenerating = isGeneratingPdf,
-                onPreviewPdf = {
-                    val existing = cachedPdfForStatement
-                        ?.takeIf { it.first == statement && it.second.exists() }
-                        ?.second
-                    if (existing != null) {
-                        previewPdfFile = existing
-                    } else {
-                        scope.launch {
-                            isGeneratingPdf = true
-                            val fileRes = runCatching {
-                                withContext(Dispatchers.IO) {
-                                    PdfStatementGenerator.generateCachedPdf(context, statement)
+            item(key = "period_selector", contentType = "period_selector") {
+                when (mode) {
+                    ReportPeriodMode.DAY -> DatePickerField(
+                        epochDay = selectedEpochDay,
+                        onDateSelected = onSelectEpochDay,
+                        label = "Statement Date"
+                    )
+                    ReportPeriodMode.MONTH -> MonthSelectorBar(
+                        yearMonth = selectedYearMonth,
+                        onPrevMonth = onPrevMonth,
+                        onNextMonth = onNextMonth,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ReportPeriodMode.YEAR -> Surface(
+                        color = surfaceColor,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, borderColor),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            IconButton(onClick = { onShiftYear(-1) }) {
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous year")
+                            }
+                            Text(
+                                text = selectedYear.toString(),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            IconButton(onClick = { onShiftYear(1) }) {
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next year")
+                            }
+                        }
+                    }
+                    ReportPeriodMode.RANGE -> DateRangeSelectorSection(
+                        startEpochDay = effectiveStart,
+                        endEpochDay = effectiveEnd,
+                        onSelectStart = onSelectRangeStart,
+                        onSelectEnd = onSelectRangeEnd,
+                        onApplyPreset = onApplyPresetRange
+                    )
+                }
+            }
+
+            // Professional PDF Statement Card
+            item(key = "pdf_actions", contentType = "pdf_actions") {
+                PdfStatementActionsCard(
+                    statement = statement,
+                    selectedCategory = categoryFilter,
+                    onSelectCategory = { categoryFilter = it },
+                    isGenerating = isGeneratingPdf,
+                    onPreviewPdf = {
+                        val existing = cachedPdfForStatement
+                            ?.takeIf { it.first == statement && it.second.exists() }
+                            ?.second
+                        if (existing != null) {
+                            previewPdfFile = existing
+                        } else {
+                            scope.launch {
+                                isGeneratingPdf = true
+                                val fileRes = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        PdfStatementGenerator.generateCachedPdf(context, statement)
+                                    }
+                                }
+                                isGeneratingPdf = false
+                                fileRes.onSuccess { file ->
+                                    cachedPdfForStatement = statement to file
+                                    previewPdfFile = file
+                                }.onFailure { err ->
+                                    onShowMessage(err.localizedMessage ?: "Failed to generate PDF")
                                 }
                             }
-                            isGeneratingPdf = false
-                            fileRes.onSuccess { file ->
-                                cachedPdfForStatement = statement to file
-                                previewPdfFile = file
-                            }.onFailure { err ->
-                                onShowMessage(err.localizedMessage ?: "Failed to generate PDF")
-                            }
                         }
-                    }
-                },
-                onSharePdf = {
-                    val existing = cachedPdfForStatement
-                        ?.takeIf { it.first == statement && it.second.exists() }
-                        ?.second
-                    if (existing != null) {
-                        PdfStatementGenerator.sharePdf(context, existing, periodTitle)
-                    } else {
-                        scope.launch {
-                            isGeneratingPdf = true
-                            val fileRes = runCatching {
-                                withContext(Dispatchers.IO) {
-                                    PdfStatementGenerator.generateCachedPdf(context, statement)
+                    },
+                    onSharePdf = {
+                        val existing = cachedPdfForStatement
+                            ?.takeIf { it.first == statement && it.second.exists() }
+                            ?.second
+                        if (existing != null) {
+                            PdfStatementGenerator.sharePdf(context, existing, periodTitle)
+                        } else {
+                            scope.launch {
+                                isGeneratingPdf = true
+                                val fileRes = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        PdfStatementGenerator.generateCachedPdf(context, statement)
+                                    }
+                                }
+                                isGeneratingPdf = false
+                                fileRes.onSuccess { file ->
+                                    cachedPdfForStatement = statement to file
+                                    PdfStatementGenerator.sharePdf(context, file, periodTitle)
+                                }.onFailure { err ->
+                                    onShowMessage(err.localizedMessage ?: "Failed to share PDF")
                                 }
                             }
-                            isGeneratingPdf = false
-                            fileRes.onSuccess { file ->
-                                cachedPdfForStatement = statement to file
-                                PdfStatementGenerator.sharePdf(context, file, periodTitle)
-                            }.onFailure { err ->
-                                onShowMessage(err.localizedMessage ?: "Failed to share PDF")
-                            }
                         }
                     }
-                }
-            )
-        }
+                )
+            }
 
-        val includeEntries = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.ENTRIES
-        val includeMeals = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.MEALS
+            val includeEntries = categoryFilter != ReportCategoryFilter.MEALS
+            val includeCashflowComparison = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.ENTRIES
+            val includeKhoroch = categoryFilter == ReportCategoryFilter.ALL ||
+                categoryFilter == ReportCategoryFilter.ENTRIES ||
+                categoryFilter == ReportCategoryFilter.KHOROCH
+            val includeMeals = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.MEALS
 
-        // Visual Bar Chart Card (shown when entries are included)
-        if (includeEntries) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            // Visual Bar Chart Card (shown when full entries are included)
+            if (includeCashflowComparison) {
+                item(key = "cashflow_chart", contentType = "chart") {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner22, cardMetrics.stroke1)
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
+                        FastText(
                             text = "Cashflow Visual — $periodTitle",
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            color = titleColor
                         )
 
                         ReportComparisonChart(
                             income = statement.totalIncome,
                             generalExpense = statement.totalGeneralExpense,
                             bajarExpense = statement.totalBajarExpense,
+                            gridColor = borderColor,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(140.dp)
@@ -429,325 +445,409 @@ fun ReportsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            ChartLegendDot("Income", IncomeGreen)
-                            ChartLegendDot("Khoroch", ExpenseCoral)
-                            ChartLegendDot("Bajar", BajarAmber)
+                            ChartLegendDot("Income", IncomeGreen, titleColor, cardMetrics.corner6)
+                            ChartLegendDot("Khoroch", ExpenseCoral, titleColor, cardMetrics.corner6)
+                            ChartLegendDot("Bajar", BajarAmber, titleColor, cardMetrics.corner6)
                         }
                     }
                 }
             }
-        }
 
-        // Numeric Ledger / Meal Summary Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            // Numeric Ledger / Meal Summary Card
+            item(key = "summary_card", contentType = "summary") {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner22, cardMetrics.stroke1)
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
+                    FastText(
                         text = when (categoryFilter) {
                             ReportCategoryFilter.ALL -> "Statement Summary"
                             ReportCategoryFilter.ENTRIES -> "Entries Summary"
+                            ReportCategoryFilter.INCOME -> "Income Summary"
+                            ReportCategoryFilter.KHOROCH -> "Khoroch Summary"
                             ReportCategoryFilter.MEALS -> "Meal Summary"
                         },
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        color = titleColor
                     )
-                    if (includeEntries) {
-                        ReportMetricLine("Total Income", DateUtils.formatMoney(statement.totalIncome), IncomeGreen)
-                        ReportMetricLine("General Khoroch", DateUtils.formatMoney(statement.totalGeneralExpense), ExpenseCoral)
-                        ReportMetricLine("Bajar Khoroch", DateUtils.formatMoney(statement.totalBajarExpense), BajarAmber)
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                        ReportMetricLine(
-                            "Net Savings / Balance",
-                            DateUtils.formatMoney(statement.netCashflow, showSign = true),
-                            if (statement.netCashflow >= 0) IncomeGreen else ExpenseCoral
-                        )
-                    } else {
-                        ReportMetricLine("Bajar Khoroch", DateUtils.formatMoney(statement.totalBajarExpense), BajarAmber)
+                    when (categoryFilter) {
+                        ReportCategoryFilter.ALL,
+                        ReportCategoryFilter.ENTRIES -> {
+                            ReportMetricLine("Total Income", statement.formattedIncome, IncomeGreen, mutedColor)
+                            ReportMetricLine("General Khoroch", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
+                            ReportMetricLine("Bajar Khoroch", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            ReportMetricLine(
+                                "Net Savings / Balance",
+                                statement.formattedNetCashflow,
+                                if (statement.netCashflow >= 0) IncomeGreen else ExpenseCoral,
+                                mutedColor
+                            )
+                        }
+                        ReportCategoryFilter.INCOME -> {
+                            ReportMetricLine("Total Income", statement.formattedIncome, IncomeGreen, mutedColor)
+                            ReportMetricLine("Income Entries", "${statement.ledgerRows.size} items", titleColor, mutedColor)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            ReportMetricLine(
+                                "All Bank Balance",
+                                DateUtils.formatMoney(statement.totalBankBalance),
+                                primaryColor,
+                                mutedColor
+                            )
+                        }
+                        ReportCategoryFilter.KHOROCH -> {
+                            ReportMetricLine("General Khoroch", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
+                            ReportMetricLine("Bajar Khoroch", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            ReportMetricLine(
+                                "Total Khoroch (Outflow)",
+                                DateUtils.formatMoney(statement.totalOutflow),
+                                ExpenseCoral,
+                                mutedColor
+                            )
+                        }
+                        ReportCategoryFilter.MEALS -> {
+                            ReportMetricLine("Bajar Khoroch", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                        }
                     }
                     if (includeMeals) {
                         if (includeEntries) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         }
-                        ReportMetricLine("Total Meals", DateUtils.formatMealCount(statement.totalMeals), MealTeal)
-                        ReportMetricLine("Meal Days", "${statement.meals.size} days", MealTeal)
-                        ReportMetricLine(
-                            "Calculated Meal Rate",
-                            if (statement.totalMeals > 0) "${DateUtils.formatMoney(statement.mealRate)} / meal" else "N/A",
-                            MealTeal
+                        ReportMetricLine("Total Meals", statement.formattedTotalMeals, MealTeal, mutedColor)
+                        ReportMetricLine("Meal Days", statement.formattedMealDays, MealTeal, mutedColor)
+                        ReportMetricLine("Calculated Meal Rate", statement.formattedMealRate, MealTeal, mutedColor)
+                    }
+                }
+            }
+
+            // Outflow by Category (clickable for period-scoped entry details)
+            if (includeKhoroch && statement.categoryBreakdowns.isNotEmpty()) {
+                item(key = "cat_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Outflow by Category", style = MaterialTheme.typography.titleLarge)
+                        FastText(
+                            text = "${statement.categoryBreakdowns.size} categories",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = mutedColor
                         )
                     }
                 }
-            }
-        }
-
-        // Outflow by Category (clickable for period-scoped entry details)
-        if (includeEntries && statement.categoryBreakdowns.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Outflow by Category", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        text = "${statement.categoryBreakdowns.size} categories",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            items(
-                items = statement.categoryBreakdowns,
-                key = { "cat_${it.category}" },
-                contentType = { "outflow_category" }
-            ) { item ->
-                OutflowCategoryCard(
-                    item = item,
-                    onClick = { selectedCategory = item }
-                )
-            }
-        }
-
-        // Statement Ledger Entries Preview
-        if (includeEntries) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Statement Entries", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        text = "${statement.ledgerRows.size} items",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (statement.ledgerRows.isEmpty()) {
-                item {
-                    EmptyStatementCard(periodTitle = periodTitle)
-                }
-            } else {
                 items(
-                    items = visibleLedgerRows,
-                    key = { it.id },
-                    contentType = { "ledger_row" }
-                ) { row ->
-                    StatementLedgerRowCard(row = row)
-                }
-                if (statement.ledgerRows.size > 3) {
-                    item {
-                        val remaining = statement.ledgerRows.size - 3
-                        OutlinedButton(
-                            onClick = { showAllStatementEntries = !showAllStatementEntries },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag(
-                                    if (showAllStatementEntries) "statement_entries_show_less_button"
-                                    else "statement_entries_view_more_button"
-                                )
-                        ) {
-                            Icon(
-                                imageVector = if (showAllStatementEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                if (showAllStatementEntries) "Show Less"
-                                else "View More ($remaining more)"
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Meal Entries in Statement
-        if (includeMeals && (statement.meals.isNotEmpty() || categoryFilter == ReportCategoryFilter.MEALS)) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Meal Statement", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        text = "${statement.meals.size} days",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    items = statement.categoryBreakdowns,
+                    key = { "cat_${it.category}" },
+                    contentType = { "outflow_category" }
+                ) { item ->
+                    OutflowCategoryCard(
+                        item = item,
+                        metrics = cardMetrics,
+                        onClick = { selectedCategory = item }
                     )
                 }
             }
-            if (statement.meals.isEmpty()) {
-                item {
-                    EmptyStatementCard(periodTitle = periodTitle)
-                }
-            } else {
-                items(
-                    items = visibleMeals,
-                    key = { "meal_${it.id}" },
-                    contentType = { "meal_row" }
-                ) { meal ->
-                    StatementMealRowCard(meal = meal)
-                }
-                if (statement.meals.size > 3) {
-                    item {
-                        val remainingMeals = statement.meals.size - 3
-                        OutlinedButton(
-                            onClick = { showAllMealEntries = !showAllMealEntries },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag(
-                                    if (showAllMealEntries) "meal_statement_show_less_button"
-                                    else "meal_statement_view_more_button"
-                                )
-                        ) {
-                            Icon(
-                                imageVector = if (showAllMealEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                if (showAllMealEntries) "Show Less"
-                                else "View More ($remainingMeals more)"
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
-        // Live Bank Balances Snapshot
-        if (includeEntries && bundle.bankSummaries.isNotEmpty()) {
-            item {
-                Text("Current Bank Balances", style = MaterialTheme.typography.titleLarge)
-            }
-            items(
-                items = bundle.bankSummaries,
-                key = { it.bank.id },
-                contentType = { "bank_balance" }
-            ) { bs ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            // Statement Ledger Entries Preview
+            if (includeEntries) {
+                item(key = "entries_header", contentType = "section_header") {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FastText(
+                            text = when (categoryFilter) {
+                                ReportCategoryFilter.INCOME -> "Income Entries"
+                                ReportCategoryFilter.KHOROCH -> "Khoroch Entries"
+                                else -> "Statement Entries"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = titleColor
+                        )
+                        FastText(
+                            text = "${statement.ledgerRows.size} items",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = mutedColor
+                        )
+                    }
+                }
+
+                if (statement.ledgerRows.isEmpty()) {
+                    item(key = "empty_ledger", contentType = "empty") {
+                        EmptyStatementCard(periodTitle = periodTitle)
+                    }
+                } else {
+                    items(
+                        items = visibleLedgerRows,
+                        key = { it.id },
+                        contentType = { "ledger_row" }
+                    ) { row ->
+                        StatementLedgerRowCard(row = row, metrics = cardMetrics)
+                    }
+                    if (statement.ledgerRows.size > 3) {
+                        item(key = "ledger_toggle", contentType = "toggle_button") {
+                            val remaining = statement.ledgerRows.size - 3
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
+                                    .clickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = { showAllStatementEntries = !showAllStatementEntries }
+                                    )
+                                    .testTag(
+                                        if (showAllStatementEntries) "statement_entries_show_less_button"
+                                        else "statement_entries_view_more_button"
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = if (showAllStatementEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                FastText(
+                                    text = if (showAllStatementEntries) "Show Less" else "View More ($remaining more)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = primaryColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Meal Entries in Statement
+            if (includeMeals && (statement.meals.isNotEmpty() || categoryFilter == ReportCategoryFilter.MEALS)) {
+                item(key = "meals_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FastText("Meal Statement", MaterialTheme.typography.titleLarge, titleColor)
+                        FastText(
+                            text = "${statement.meals.size} days",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = mutedColor
+                        )
+                    }
+                }
+                if (statement.meals.isEmpty()) {
+                    item(key = "empty_meals", contentType = "empty") {
+                        EmptyStatementCard(periodTitle = periodTitle)
+                    }
+                } else {
+                    items(
+                        items = visibleMeals,
+                        key = { it.id },
+                        contentType = { "meal_row" }
+                    ) { meal ->
+                        StatementMealRowCard(meal = meal, metrics = cardMetrics)
+                    }
+                    if (statement.meals.size > 3) {
+                        item(key = "meals_toggle", contentType = "toggle_button") {
+                            val remainingMeals = statement.meals.size - 3
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
+                                    .clickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = { showAllMealEntries = !showAllMealEntries }
+                                    )
+                                    .testTag(
+                                        if (showAllMealEntries) "meal_statement_show_less_button"
+                                        else "meal_statement_view_more_button"
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = if (showAllMealEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                FastText(
+                                    text = if (showAllMealEntries) "Show Less" else "View More ($remainingMeals more)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = primaryColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live Bank Balances Snapshot
+            if (includeEntries && statement.bankRows.isNotEmpty()) {
+                item(key = "banks_header", contentType = "section_header") {
+                    FastText("Current Bank Balances", MaterialTheme.typography.titleLarge, titleColor)
+                }
+                items(
+                    items = statement.bankRows,
+                    key = { it.id },
+                    contentType = { "bank_balance" }
+                ) { bankRow ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
+                            .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(bs.bank.name, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                bs.bank.accountType,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            FastText(bankRow.name, MaterialTheme.typography.titleSmall, titleColor)
+                            FastText(bankRow.accountType, MaterialTheme.typography.bodySmall, mutedColor)
                         }
-                        Text(
-                            text = DateUtils.formatMoney(bs.currentBalance),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.primary
+                        FastText(
+                            text = bankRow.formattedBalance,
+                            style = MonoTitleSmallBold,
+                            color = primaryColor
                         )
                     }
                 }
             }
-        }
 
-        // Secondary Export & Google Sheets Backup
-        item {
-            Text("Other Exports & Cloud Backup", style = MaterialTheme.typography.titleLarge)
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        ReportExporter.exportCsvAndShare(
-                            context = context,
-                            periodTitle = periodTitle,
-                            transactions = filteredTx,
-                            meals = filteredMeals,
-                            bajar = filteredBajar,
-                            bankSummaries = bundle.bankSummaries
-                        )
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("export_csv_button")
-                ) {
-                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Export CSV")
-                }
+            // Secondary Export & Google Sheets Backup
+            item(key = "other_exports", contentType = "exports") {
+                Column {
+                    FastText("Other Exports & Cloud Backup", MaterialTheme.typography.titleLarge, titleColor)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
+                                .clickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = {
+                                        val exportTx = when (categoryFilter) {
+                                            ReportCategoryFilter.INCOME -> filteredTx.filter { it.type == TransactionType.INCOME.name }
+                                            ReportCategoryFilter.KHOROCH -> filteredTx.filter { it.type != TransactionType.INCOME.name }
+                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            else -> filteredTx
+                                        }
+                                        val exportBajar = when (categoryFilter) {
+                                            ReportCategoryFilter.INCOME,
+                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            else -> filteredBajar
+                                        }
+                                        val exportMeals = if (includeMeals) filteredMeals else emptyList()
+                                        ReportExporter.exportCsvAndShare(
+                                            context = context,
+                                            periodTitle = periodTitle,
+                                            transactions = exportTx,
+                                            meals = exportMeals,
+                                            bajar = exportBajar,
+                                            bankSummaries = bundle.bankSummaries
+                                        )
+                                    }
+                                )
+                                .testTag("export_csv_button")
+                        ) {
+                            Icon(Icons.Rounded.TableChart, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            FastText("Export CSV", MaterialTheme.typography.labelLarge, primaryColor)
+                        }
 
-                OutlinedButton(
-                    onClick = {
-                        val summary = ReportExporter.buildTextSummary(
-                            periodTitle = periodTitle,
-                            income = statement.totalIncome,
-                            generalExpense = statement.totalGeneralExpense,
-                            bajarExpense = statement.totalBajarExpense,
-                            totalMeals = statement.totalMeals,
-                            mealRate = statement.mealRate,
-                            bankSummaries = bundle.bankSummaries,
-                            transactions = filteredTx,
-                            meals = filteredMeals,
-                            bajar = filteredBajar
-                        )
-                        ReportExporter.shareTextReport(context, periodTitle, summary)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("share_report_button")
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Share Text")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
+                                .clickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = {
+                                        val exportTx = when (categoryFilter) {
+                                            ReportCategoryFilter.INCOME -> filteredTx.filter { it.type == TransactionType.INCOME.name }
+                                            ReportCategoryFilter.KHOROCH -> filteredTx.filter { it.type != TransactionType.INCOME.name }
+                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            else -> filteredTx
+                                        }
+                                        val exportBajar = when (categoryFilter) {
+                                            ReportCategoryFilter.INCOME,
+                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            else -> filteredBajar
+                                        }
+                                        val exportMeals = if (includeMeals) filteredMeals else emptyList()
+                                        val summary = ReportExporter.buildTextSummary(
+                                            periodTitle = periodTitle,
+                                            income = statement.totalIncome,
+                                            generalExpense = statement.totalGeneralExpense,
+                                            bajarExpense = statement.totalBajarExpense,
+                                            totalMeals = if (includeMeals) statement.totalMeals else 0.0,
+                                            mealRate = if (includeMeals) statement.mealRate else 0.0,
+                                            bankSummaries = bundle.bankSummaries,
+                                            transactions = exportTx,
+                                            meals = exportMeals,
+                                            bajar = exportBajar
+                                        )
+                                        ReportExporter.shareTextReport(context, periodTitle, summary)
+                                    }
+                                )
+                                .testTag("share_report_button")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            FastText("Share Text", MaterialTheme.typography.labelLarge, primaryColor)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
+                            .clickable(
+                                interactionSource = null,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onOpenSheetsDialog
+                            )
+                            .testTag("reports_open_sheets_button")
+                    ) {
+                        Icon(Icons.Rounded.TableChart, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FastText("Google Sheets Live Backup & Restore", MaterialTheme.typography.labelLarge, primaryColor)
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedButton(
-                onClick = onOpenSheetsDialog,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("reports_open_sheets_button")
-            ) {
-                Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Google Sheets Live Backup & Restore")
-            }
         }
-    }
 
         previewPdfFile?.let { file ->
             PdfPreviewScreen(
@@ -782,9 +882,9 @@ private fun ReportComparisonChart(
     income: Double,
     generalExpense: Double,
     bajarExpense: Double,
+    gridColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
     Canvas(modifier = modifier) {
         val maxVal = maxOf(income, generalExpense, bajarExpense, 1.0)
         val barWidth = size.width * 0.18f
@@ -798,57 +898,79 @@ private fun ReportComparisonChart(
             strokeWidth = 2f
         )
 
-        val bars = listOf(
-            income to IncomeGreen,
-            generalExpense to ExpenseCoral,
-            bajarExpense to BajarAmber
+        val slotWidth = size.width / 3f
+        val corner = CornerRadius(14f, 14f)
+
+        val ratio0 = (income / maxVal).toFloat().coerceIn(0f, 1f)
+        val barH0 = maxOf(ratio0 * maxBarHeight, if (income > 0) 10f else 4f)
+        val left0 = (slotWidth - barWidth) / 2f
+        drawRoundRect(
+            color = IncomeGreen,
+            topLeft = Offset(left0, baseY - barH0),
+            size = Size(barWidth, barH0),
+            cornerRadius = corner
         )
-        val slotWidth = size.width / bars.size
-        bars.forEachIndexed { index, (value, color) ->
-            val ratio = (value / maxVal).toFloat().coerceIn(0f, 1f)
-            val barH = maxOf(ratio * maxBarHeight, if (value > 0) 10f else 4f)
-            val left = slotWidth * index + (slotWidth - barWidth) / 2f
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(left, baseY - barH),
-                size = Size(barWidth, barH),
-                cornerRadius = CornerRadius(14f, 14f)
-            )
-        }
+
+        val ratio1 = (generalExpense / maxVal).toFloat().coerceIn(0f, 1f)
+        val barH1 = maxOf(ratio1 * maxBarHeight, if (generalExpense > 0) 10f else 4f)
+        val left1 = slotWidth + (slotWidth - barWidth) / 2f
+        drawRoundRect(
+            color = ExpenseCoral,
+            topLeft = Offset(left1, baseY - barH1),
+            size = Size(barWidth, barH1),
+            cornerRadius = corner
+        )
+
+        val ratio2 = (bajarExpense / maxVal).toFloat().coerceIn(0f, 1f)
+        val barH2 = maxOf(ratio2 * maxBarHeight, if (bajarExpense > 0) 10f else 4f)
+        val left2 = slotWidth * 2f + (slotWidth - barWidth) / 2f
+        drawRoundRect(
+            color = BajarAmber,
+            topLeft = Offset(left2, baseY - barH2),
+            size = Size(barWidth, barH2),
+            cornerRadius = corner
+        )
     }
 }
 
 @Composable
-private fun ChartLegendDot(label: String, color: Color) {
+private fun ChartLegendDot(
+    label: String,
+    color: Color,
+    textColor: Color,
+    cornerRadius: CornerRadius,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(
-            color = color,
-            shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.size(10.dp)
-        ) {}
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .fastBgRect(color, cornerRadius)
+        )
         Spacer(modifier = Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        FastText(label, MaterialTheme.typography.labelMedium, textColor)
     }
 }
 
 @Composable
-private fun ReportMetricLine(label: String, value: String, valueColor: Color) {
+private fun ReportMetricLine(
+    label: String,
+    value: String,
+    valueColor: Color,
+    labelColor: Color,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
+        FastText(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = labelColor
         )
-        Text(
+        FastText(
             text = value,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontFamily = JetBrainsMono,
-                fontWeight = FontWeight.Bold
-            ),
+            style = MonoTitleSmallBold,
             color = valueColor
         )
     }

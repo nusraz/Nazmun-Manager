@@ -1,9 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +15,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.EditCalendar
@@ -26,22 +32,13 @@ import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,10 +52,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.model.MealLog
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.example.model.ReportCategoryFilter
 import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.BajarAmberBg
@@ -66,15 +65,17 @@ import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.ExpenseCoralBg
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.IncomeGreenBg
-import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MealTealBg
+import com.example.ui.theme.MonoLabelMediumBold
+import com.example.ui.theme.MonoLabelSmallNormal
+import com.example.ui.theme.MonoTitleSmallBold
 import com.example.util.DateUtils
 import com.example.util.FinancialStatementData
 import com.example.util.StatementEntryKind
 import com.example.util.StatementLedgerRow
+import com.example.util.StatementMealRow
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfStatementActionsCard(
     statement: FinancialStatementData,
@@ -95,343 +96,390 @@ fun PdfStatementActionsCard(
         when (selectedCategory) {
             ReportCategoryFilter.ALL -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger & ${statement.meals.size} meal entries"
             ReportCategoryFilter.ENTRIES -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger entries"
+            ReportCategoryFilter.INCOME -> "${statement.periodTitle} • ${statement.ledgerRows.size} income entries"
+            ReportCategoryFilter.KHOROCH -> "${statement.periodTitle} • ${statement.ledgerRows.size} khoroch entries"
             ReportCategoryFilter.MEALS -> "${statement.periodTitle} • ${statement.meals.size} meal days"
         }
     }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        ),
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    val cardBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    val cardBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val outlineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("pdf_statement_card")
+            .fastRoundedCard(cardBg, cardBorder, cornerRadiusDp = 22.dp)
+            .padding(16.dp)
+            .testTag("pdf_statement_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PictureAsPdf,
-                        contentDescription = "PDF Statement",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Official PDF Statement",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = summaryLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (isGenerating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.5.dp
-                    )
-                }
-            }
-
-            ExposedDropdownMenuBox(
-                expanded = categoryDropdownExpanded,
-                onExpandedChange = { categoryDropdownExpanded = !categoryDropdownExpanded },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = selectedCategory.label,
-                    onValueChange = {},
-                    readOnly = true,
-                    singleLine = true,
-                    label = { Text("Report Category") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = when (selectedCategory) {
-                                ReportCategoryFilter.ALL -> Icons.Rounded.FilterList
-                                ReportCategoryFilter.ENTRIES -> Icons.Rounded.ReceiptLong
-                                ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
-                            },
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingIcon = {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded)
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                    ),
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth()
-                        .testTag("report_category_dropdown")
-                )
-
-                ExposedDropdownMenu(
-                    expanded = categoryDropdownExpanded,
-                    onDismissRequest = { categoryDropdownExpanded = false }
-                ) {
-                    ReportCategoryFilter.entries.forEach { option ->
-                        val isSelected = selectedCategory == option
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = option.label,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = when (option) {
-                                        ReportCategoryFilter.ALL -> Icons.Rounded.FilterList
-                                        ReportCategoryFilter.ENTRIES -> Icons.Rounded.ReceiptLong
-                                        ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
-                                    },
-                                    contentDescription = null,
-                                    tint = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            },
-                            trailingIcon = if (isSelected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                onSelectCategory(option)
-                                categoryDropdownExpanded = false
-                            },
-                            modifier = Modifier.testTag("report_category_${option.name.lowercase()}")
-                        )
-                    }
-                }
-            }
-
-            Button(
-                onClick = onPreviewPdf,
-                enabled = !isGenerating,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                ),
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("generate_view_pdf_button")
+                    .size(44.dp)
+                    .fastRoundedBg(MaterialTheme.colorScheme.primary, cornerRadiusDp = 14.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PictureAsPdf,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (isGenerating) "Preparing PDF Preview..." else "Preview PDF Statement")
-            }
-
-            OutlinedButton(
-                onClick = onSharePdf,
-                enabled = !isGenerating,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("share_pdf_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Share PDF Statement")
-            }
-        }
-    }
-}
-
-@Composable
-fun StatementLedgerRowCard(row: StatementLedgerRow) {
-    val (badgeBg, badgeFg, signedAmount) = when (row.kind) {
-        StatementEntryKind.INCOME -> Triple(
-            IncomeGreenBg,
-            IncomeGreen,
-            DateUtils.formatMoney(row.credit, showSign = true)
-        )
-        StatementEntryKind.EXPENSE -> Triple(
-            ExpenseCoralBg,
-            ExpenseCoral,
-            DateUtils.formatMoney(-row.debit)
-        )
-        StatementEntryKind.BAJAR -> Triple(
-            BajarAmberBg,
-            BajarAmber,
-            DateUtils.formatMoney(-row.debit)
-        )
-    }
-
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        color = badgeBg,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = row.kind.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = badgeFg,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                    Text(
-                        text = row.particulars,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Text(
-                    text = signedAmount,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = badgeFg
+                    contentDescription = "PDF Statement",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(24.dp)
                 )
             }
-
-            if (row.details.isNotBlank()) {
-                Text(
-                    text = row.details,
+            Column(modifier = Modifier.weight(1f)) {
+                FastText(
+                    text = "Official PDF Statement",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                FastText(
+                    text = summaryLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${row.dateLabel} • ${row.bankName}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Net: ${DateUtils.formatMoney(row.runningNet, showSign = true)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                    color = if (row.runningNet >= 0) IncomeGreen else ExpenseCoral
+            if (isGenerating) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    strokeWidth = 2.5.dp
                 )
             }
+        }
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fastRoundedCard(surfaceColor, outlineColor, cornerRadiusDp = 14.dp)
+                    .clickable(
+                        interactionSource = null,
+                        indication = InstantPressIndication,
+                        role = Role.DropdownList,
+                        onClick = { categoryDropdownExpanded = true }
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("report_category_dropdown")
+            ) {
+                Icon(
+                    imageVector = when (selectedCategory) {
+                        ReportCategoryFilter.ALL -> Icons.Rounded.FilterList
+                        ReportCategoryFilter.ENTRIES -> Icons.Rounded.ReceiptLong
+                        ReportCategoryFilter.INCOME -> Icons.Rounded.ArrowDownward
+                        ReportCategoryFilter.KHOROCH -> Icons.Rounded.ArrowUpward
+                        ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
+                    },
+                    contentDescription = null,
+                    tint = when (selectedCategory) {
+                        ReportCategoryFilter.INCOME -> IncomeGreen
+                        ReportCategoryFilter.KHOROCH -> ExpenseCoral
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    FastText(
+                        text = "Report Category",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FastText(
+                        text = selectedCategory.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = "Choose report category",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (categoryDropdownExpanded) {
+                Popup(
+                    alignment = Alignment.TopStart,
+                    onDismissRequest = { categoryDropdownExpanded = false },
+                    properties = PopupProperties(focusable = true)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 8.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .widthIn(min = 240.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            ReportCategoryFilter.entries.forEach { option ->
+                                val isSelected = selectedCategory == option
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.background(
+                                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .clickable(
+                                            interactionSource = null,
+                                            indication = InstantPressIndication,
+                                            role = Role.Button,
+                                            onClick = {
+                                                onSelectCategory(option)
+                                                categoryDropdownExpanded = false
+                                            }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .testTag("report_category_${option.name.lowercase()}")
+                                ) {
+                                    Icon(
+                                        imageVector = when (option) {
+                                            ReportCategoryFilter.ALL -> Icons.Rounded.FilterList
+                                            ReportCategoryFilter.ENTRIES -> Icons.Rounded.ReceiptLong
+                                            ReportCategoryFilter.INCOME -> Icons.Rounded.ArrowDownward
+                                            ReportCategoryFilter.KHOROCH -> Icons.Rounded.ArrowUpward
+                                            ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
+                                        },
+                                        contentDescription = null,
+                                        tint = when {
+                                            option == ReportCategoryFilter.INCOME -> IncomeGreen
+                                            option == ReportCategoryFilter.KHOROCH -> ExpenseCoral
+                                            isSelected -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    FastText(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = onPreviewPdf,
+            enabled = !isGenerating,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("generate_view_pdf_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PictureAsPdf,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(if (isGenerating) "Preparing PDF Preview..." else "Preview PDF Statement")
+        }
+
+        OutlinedButton(
+            onClick = onSharePdf,
+            enabled = !isGenerating,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("share_pdf_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Share,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Share PDF Statement")
         }
     }
 }
 
 @Composable
-fun StatementMealRowCard(meal: MealLog) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+fun StatementLedgerRowCard(
+    row: StatementLedgerRow,
+    metrics: FastCardMetrics = rememberFastCardMetrics(),
+) {
+    val badgeBg = when (row.kind) {
+        StatementEntryKind.INCOME -> IncomeGreenBg
+        StatementEntryKind.EXPENSE -> ExpenseCoralBg
+        StatementEntryKind.BAJAR -> BajarAmberBg
+    }
+    val badgeFg = when (row.kind) {
+        StatementEntryKind.INCOME -> IncomeGreen
+        StatementEntryKind.EXPENSE -> ExpenseCoral
+        StatementEntryKind.BAJAR -> BajarAmber
+    }
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fastCardSurface(surfaceColor, borderColor, metrics.corner14, metrics.stroke1)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = DateUtils.epochDayToDisplayDate(meal.dateEpochDay),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = "B: ${DateUtils.formatMealCount(meal.breakfastCount)}  •  L: ${DateUtils.formatMealCount(meal.lunchCount)}  •  D: ${DateUtils.formatMealCount(meal.dinnerCount)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (!meal.note.isNullOrBlank()) {
-                    Text(
-                        text = meal.note,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Box(
+                    modifier = Modifier
+                        .fastBgRect(badgeBg, metrics.corner6)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    FastText(
+                        text = row.kind.label,
+                        style = MonoLabelSmallNormal,
+                        color = badgeFg
                     )
                 }
-            }
-            Surface(
-                color = MealTealBg,
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text(
-                    text = "${DateUtils.formatMealCount(meal.totalMeals)} meals",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFamily = JetBrainsMono,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = MealTeal,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                FastText(
+                    text = row.particulars,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+
+            FastText(
+                text = row.signedAmountLabel,
+                style = MonoTitleSmallBold,
+                color = badgeFg
+            )
+        }
+
+        if (row.details.isNotBlank()) {
+            FastText(
+                text = row.details,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FastText(
+                text = row.dateAndBankLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = mutedColor
+            )
+            FastText(
+                text = row.runningNetLabel,
+                style = MonoLabelSmallNormal,
+                color = if (row.runningNet >= 0) IncomeGreen else ExpenseCoral
+            )
+        }
+    }
+}
+
+@Composable
+fun StatementMealRowCard(
+    meal: StatementMealRow,
+    metrics: FastCardMetrics = rememberFastCardMetrics(),
+) {
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fastCardSurface(surfaceColor, borderColor, metrics.corner14, metrics.stroke1)
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            FastText(
+                text = meal.dateLabel,
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor
+            )
+            FastText(
+                text = meal.breakdownLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor
+            )
+            if (meal.note != null) {
+                FastText(
+                    text = meal.note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fastBgRect(MealTealBg, metrics.corner8)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) {
+            FastText(
+                text = meal.totalLabel,
+                style = MonoLabelMediumBold,
+                color = MealTeal
+            )
         }
     }
 }
@@ -487,7 +535,6 @@ fun DateRangeSelectorSection(
     var showRangePicker by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Clickable Date Range Summary Bar -> opens visual From–To DateRangePicker
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(16.dp),
@@ -557,7 +604,6 @@ fun DateRangeSelectorSection(
             }
         }
 
-        // Individual From Date & To Date pickers
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -580,28 +626,30 @@ fun DateRangeSelectorSection(
             )
         }
 
+        val presetScroll = rememberScrollState()
+        val silkyFling = rememberSilkyFlingBehavior()
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(presetScroll, flingBehavior = silkyFling)
         ) {
-            FilterChip(
+            InstantChoiceChip(
                 selected = startEpochDay == last7Start && endEpochDay == today,
+                label = "Last 7 Days",
                 onClick = { onApplyPreset(last7Start, today) },
-                label = { Text("Last 7 Days") },
                 modifier = Modifier.testTag("range_preset_7d")
             )
-            FilterChip(
+            InstantChoiceChip(
                 selected = startEpochDay == monthStart && endEpochDay == today,
+                label = "This Month",
                 onClick = { onApplyPreset(monthStart, today) },
-                label = { Text("This Month") },
                 modifier = Modifier.testTag("range_preset_month")
             )
-            FilterChip(
+            InstantChoiceChip(
                 selected = startEpochDay == last30Start && endEpochDay == today,
+                label = "Last 30 Days",
                 onClick = { onApplyPreset(last30Start, today) },
-                label = { Text("Last 30 Days") },
                 modifier = Modifier.testTag("range_preset_30d")
             )
         }

@@ -1,5 +1,8 @@
 package com.example
 
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
@@ -7,11 +10,13 @@ import com.example.model.FinanceTransaction
 import com.example.model.MealLog
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
+import com.example.ui.components.SmoothVerticalScrollController
 import com.example.util.DateUtils
 import com.example.util.StatementBuilder
 import com.example.util.StatementEntryKind
 import com.example.viewmodel.LedgerDataBundle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExampleUnitTest {
@@ -255,11 +260,28 @@ class ExampleUnitTest {
         val d1 = DateUtils.calendarToEpochDay(2026, 10, 4)
         val txs = listOf(
             FinanceTransaction(
-                id = "t1",
+                id = "t_inc",
+                type = TransactionType.INCOME.name,
+                amount = 2000.0,
+                category = "Salary",
+                bankName = "bKash",
+                dateEpochDay = d1
+            ),
+            FinanceTransaction(
+                id = "t_exp",
                 type = TransactionType.EXPENSE.name,
                 amount = 500.0,
                 category = "Bills",
                 bankName = "bKash",
+                dateEpochDay = d1
+            )
+        )
+        val bajar = listOf(
+            BajarLog(
+                id = "b1",
+                itemTitle = "Rice",
+                amount = 300.0,
+                bankName = "Cash",
                 dateEpochDay = d1
             )
         )
@@ -279,15 +301,55 @@ class ExampleUnitTest {
             periodTitle = "November 2026",
             accountHolder = "Nazmun",
             transactions = txs,
-            bajar = emptyList(),
+            bajar = bajar,
             meals = meals,
             bankSummaries = emptyList(),
             categoryFilter = com.example.model.ReportCategoryFilter.ENTRIES
         )
-        assertEquals(1, entriesOnly.totalEntryCount)
+        assertEquals(3, entriesOnly.totalEntryCount)
         assertEquals(
             "Nazmun_Manager_Statement_entries_month_November_2026.pdf",
             StatementBuilder.suggestedPdfFileName(entriesOnly)
+        )
+
+        val incomeOnly = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = bajar,
+            meals = meals,
+            bankSummaries = emptyList(),
+            categoryFilter = com.example.model.ReportCategoryFilter.INCOME
+        )
+        assertEquals(1, incomeOnly.totalEntryCount)
+        assertEquals(2000.0, incomeOnly.totalIncome, 0.01)
+        assertEquals(0.0, incomeOnly.totalOutflow, 0.01)
+        assertEquals(1, incomeOnly.ledgerRows.size)
+        assertEquals(com.example.util.StatementEntryKind.INCOME, incomeOnly.ledgerRows.first().kind)
+        assertEquals(
+            "Nazmun_Manager_Statement_income_month_November_2026.pdf",
+            StatementBuilder.suggestedPdfFileName(incomeOnly)
+        )
+
+        val khorochOnly = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = bajar,
+            meals = meals,
+            bankSummaries = emptyList(),
+            categoryFilter = com.example.model.ReportCategoryFilter.KHOROCH
+        )
+        assertEquals(2, khorochOnly.totalEntryCount)
+        assertEquals(0.0, khorochOnly.totalIncome, 0.01)
+        assertEquals(800.0, khorochOnly.totalOutflow, 0.01)
+        assertEquals(2, khorochOnly.ledgerRows.size)
+        assertTrue(khorochOnly.ledgerRows.none { it.kind == com.example.util.StatementEntryKind.INCOME })
+        assertEquals(
+            "Nazmun_Manager_Statement_khoroch_month_November_2026.pdf",
+            StatementBuilder.suggestedPdfFileName(khorochOnly)
         )
 
         val mealsOnly = StatementBuilder.build(
@@ -295,7 +357,7 @@ class ExampleUnitTest {
             periodTitle = "November 2026",
             accountHolder = "Nazmun",
             transactions = txs,
-            bajar = emptyList(),
+            bajar = bajar,
             meals = meals,
             bankSummaries = emptyList(),
             categoryFilter = com.example.model.ReportCategoryFilter.MEALS
@@ -305,5 +367,46 @@ class ExampleUnitTest {
             "Nazmun_Manager_Statement_meals_month_November_2026.pdf",
             StatementBuilder.suggestedPdfFileName(mealsOnly)
         )
+    }
+
+    @Test
+    fun smoothScrollController_dampsDragDeltasAndCancelsJitter() {
+        var offset = 100f
+        val maxScroll = 1000f
+        val state = ScrollableState { delta ->
+            val next = (offset + delta).coerceIn(0f, maxScroll)
+            val consumed = next - offset
+            offset = next
+            consumed
+        }
+        val controller = SmoothVerticalScrollController(
+            state = state,
+            dragBlendAlpha = 0.58f,
+            reversalDeadbandPx = 12f
+        )
+
+        // Finger drags UP (-60f) -> controller passes partial immediate delta (-34.8f) and buffers -25.2f
+        val consumedDrag = controller.onPreScroll(Offset(0f, -60f), NestedScrollSource.UserInput)
+        val emitted = -60f - consumedDrag.y
+        assertEquals(-34.8f, emitted, 0.05f)
+        assertEquals(-25.2f, controller.pendingRawY, 0.05f)
+
+        // Small opposing thumb tremor (+3f < 12f deadband) is 100% swallowed so list never shakes backwards
+        val swallowedJitter = controller.onPreScroll(Offset(0f, 3f), NestedScrollSource.UserInput)
+        assertEquals(3f, swallowedJitter.y, 0.001f)
+        assertEquals(-25.2f, controller.pendingRawY, 0.05f)
+
+        // Fling handoff receives the buffered negative pointer-space delta and clears pendingRawY
+        val handoff = controller.takePendingDeltaForFling()
+        assertEquals(-25.2f, handoff, 0.05f)
+        assertEquals(0f, controller.pendingRawY, 0.001f)
+
+        // Intentional reverse swipe past deadband (+20f total) flips direction smoothly
+        controller.onPreScroll(Offset(0f, -20f), NestedScrollSource.UserInput)
+        val reverseStart = controller.onPreScroll(Offset(0f, 8f), NestedScrollSource.UserInput)
+        assertEquals(8f, reverseStart.y, 0.001f) // still inside 12f deadband
+        val reverseBreakthrough = controller.onPreScroll(Offset(0f, 8f), NestedScrollSource.UserInput)
+        val reverseEmitted = 8f - reverseBreakthrough.y
+        assertTrue("Reverse past deadband should emit positive scroll, got $reverseEmitted", reverseEmitted > 0f)
     }
 }

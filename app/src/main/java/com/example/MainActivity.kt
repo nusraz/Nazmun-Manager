@@ -5,17 +5,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Assessment
@@ -29,21 +38,24 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,14 +65,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.FastText
+import com.example.ui.components.InstantPressIndication
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -211,16 +230,6 @@ private fun HisabKhataMain(
         }
     }
 
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        for (dest in APP_DESTINATIONS) {
-            if (visitedTabs[dest.route] != true) {
-                withFrameNanos { }
-                visitedTabs[dest.route] = true
-            }
-        }
-    }
-
     TabBackHandler(
         currentRouteState = currentRouteState,
         blockedByDialog = showSheetsDialog,
@@ -231,7 +240,7 @@ private fun HisabKhataMain(
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { InstantSnackbarHost(snackbarHostState) },
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useRail) {
@@ -389,74 +398,100 @@ private fun HisabKhataMain(
                                 KeepAliveTabHost(
                                     currentRouteState = currentRouteState,
                                     visitedRoutes = visitedTabs,
-                                ) { route ->
+                                ) { route, isActive ->
                                     when (route) {
-                                        "dashboard" -> DashboardScreen(
-                                            bundle = bundle,
-                                            selectedYearMonth = selectedYearMonth,
-                                            userName = userName,
-                                            hasSheetsConfigured = sheetsConfig.webAppUrl.isNotBlank(),
-                                            onPrevMonth = onPrevMonth,
-                                            onNextMonth = onNextMonth,
-                                            onAddBank = onAddBank,
-                                            onUpdateBank = onUpdateBank,
-                                            onOpenEntry = onOpenEntry,
-                                            onOpenMeals = onOpenMeals,
-                                            onOpenSheetsDialog = onOpenSheetsDialog,
-                                            onSignOut = onSignOut
-                                        )
+                                        "dashboard" -> {
+                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
+                                            val latchedSheets = rememberLatchedValue(isActive, sheetsConfig.webAppUrl.isNotBlank())
+                                            DashboardScreen(
+                                                bundle = latchedBundle,
+                                                selectedYearMonth = latchedMonth,
+                                                userName = userName,
+                                                hasSheetsConfigured = latchedSheets,
+                                                onPrevMonth = onPrevMonth,
+                                                onNextMonth = onNextMonth,
+                                                onAddBank = onAddBank,
+                                                onUpdateBank = onUpdateBank,
+                                                onOpenEntry = onOpenEntry,
+                                                onOpenMeals = onOpenMeals,
+                                                onOpenSheetsDialog = onOpenSheetsDialog,
+                                                onSignOut = onSignOut
+                                            )
+                                        }
 
-                                        "entry" -> EntryScreen(
-                                            bundle = bundle,
-                                            isBusy = isBusy,
-                                            initialTab = pendingEntryTab,
-                                            entryTabNonce = entryTabNonce,
-                                            onAddBank = onAddBank,
-                                            onSaveTransaction = onSaveTx,
-                                            onSaveMeal = onSaveMeal,
-                                            onSaveBajar = onSaveBajar
-                                        )
+                                        "entry" -> {
+                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            val latchedBusy = rememberLatchedValue(isActive, isBusy)
+                                            val latchedInitialTab = rememberLatchedValue(isActive, pendingEntryTab)
+                                            val latchedNonce = rememberLatchedValue(isActive, entryTabNonce)
+                                            EntryScreen(
+                                                bundle = latchedBundle,
+                                                isBusy = latchedBusy,
+                                                initialTab = latchedInitialTab,
+                                                entryTabNonce = latchedNonce,
+                                                onAddBank = onAddBank,
+                                                onSaveTransaction = onSaveTx,
+                                                onSaveMeal = onSaveMeal,
+                                                onSaveBajar = onSaveBajar
+                                            )
+                                        }
 
-                                        "meals" -> MealBajarScreen(
-                                            bundle = bundle,
-                                            selectedYearMonth = selectedYearMonth,
-                                            onPrevMonth = onPrevMonth,
-                                            onNextMonth = onNextMonth,
-                                            onQuickAddMeal = onQuickAddMeal,
-                                            onQuickAddBajar = onQuickAddBajar
-                                        )
+                                        "meals" -> {
+                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
+                                            MealBajarScreen(
+                                                bundle = latchedBundle,
+                                                selectedYearMonth = latchedMonth,
+                                                onPrevMonth = onPrevMonth,
+                                                onNextMonth = onNextMonth,
+                                                onQuickAddMeal = onQuickAddMeal,
+                                                onQuickAddBajar = onQuickAddBajar
+                                            )
+                                        }
 
-                                        "modify" -> ModifyScreen(
-                                            bundle = bundle,
-                                            onAddBank = onAddBank,
-                                            onUpdateBank = onUpdateBank,
-                                            onDeleteBank = onDeleteBank,
-                                            onUpdateTransaction = onUpdateTx,
-                                            onDeleteTransaction = onDeleteTx,
-                                            onUpdateMeal = onUpdateMeal,
-                                            onDeleteMeal = onDeleteMeal,
-                                            onUpdateBajar = onUpdateBajar,
-                                            onDeleteBajar = onDeleteBajar
-                                        )
+                                        "modify" -> {
+                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            ModifyScreen(
+                                                bundle = latchedBundle,
+                                                onAddBank = onAddBank,
+                                                onUpdateBank = onUpdateBank,
+                                                onDeleteBank = onDeleteBank,
+                                                onUpdateTransaction = onUpdateTx,
+                                                onDeleteTransaction = onDeleteTx,
+                                                onUpdateMeal = onUpdateMeal,
+                                                onDeleteMeal = onDeleteMeal,
+                                                onUpdateBajar = onUpdateBajar,
+                                                onDeleteBajar = onDeleteBajar
+                                            )
+                                        }
 
-                                        "reports" -> ReportsScreen(
-                                            bundle = bundle,
-                                            selectedEpochDay = selectedEpochDay,
-                                            selectedYearMonth = selectedYearMonth,
-                                            selectedYear = selectedYear,
-                                            rangeStartEpochDay = rangeStartEpochDay,
-                                            rangeEndEpochDay = rangeEndEpochDay,
-                                            userName = userName,
-                                            onSelectEpochDay = onSelectEpochDay,
-                                            onPrevMonth = onPrevMonth,
-                                            onNextMonth = onNextMonth,
-                                            onShiftYear = onShiftYear,
-                                            onSelectRangeStart = onSelectRangeStart,
-                                            onSelectRangeEnd = onSelectRangeEnd,
-                                            onApplyPresetRange = onApplyPresetRange,
-                                            onOpenSheetsDialog = onOpenSheetsDialog,
-                                            onShowMessage = onShowMessage
-                                        )
+                                        "reports" -> {
+                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            val latchedEpochDay = rememberLatchedValue(isActive, selectedEpochDay)
+                                            val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
+                                            val latchedYear = rememberLatchedValue(isActive, selectedYear)
+                                            val latchedStart = rememberLatchedValue(isActive, rangeStartEpochDay)
+                                            val latchedEnd = rememberLatchedValue(isActive, rangeEndEpochDay)
+                                            ReportsScreen(
+                                                bundle = latchedBundle,
+                                                selectedEpochDay = latchedEpochDay,
+                                                selectedYearMonth = latchedMonth,
+                                                selectedYear = latchedYear,
+                                                rangeStartEpochDay = latchedStart,
+                                                rangeEndEpochDay = latchedEnd,
+                                                userName = userName,
+                                                onSelectEpochDay = onSelectEpochDay,
+                                                onPrevMonth = onPrevMonth,
+                                                onNextMonth = onNextMonth,
+                                                onShiftYear = onShiftYear,
+                                                onSelectRangeStart = onSelectRangeStart,
+                                                onSelectRangeEnd = onSelectRangeEnd,
+                                                onApplyPresetRange = onApplyPresetRange,
+                                                onOpenSheetsDialog = onOpenSheetsDialog,
+                                                onShowMessage = onShowMessage
+                                            )
+                                        }
                                     }
                                 }
 
@@ -501,27 +536,102 @@ private fun TabBackHandler(
     )
 }
 
+@Stable
+private class ValueLatch<T>(var value: T)
+
+@Composable
+private fun <T> rememberLatchedValue(isActive: Boolean, latest: T): T {
+    val latch = remember { ValueLatch(latest) }
+    if (isActive) {
+        latch.value = latest
+    }
+    return latch.value
+}
+
+@Composable
+private fun InstantSnackbarHost(hostState: SnackbarHostState) {
+    val current = hostState.currentSnackbarData ?: return
+    Snackbar(
+        snackbarData = current,
+        modifier = Modifier.padding(12.dp)
+    )
+}
+
 @Composable
 private fun AppBottomBar(
     currentRouteState: State<String>,
     onNavigate: (String) -> Unit,
 ) {
     val currentRoute = currentRouteState.value
-    NavigationBar {
-        APP_DESTINATIONS.forEach { dest ->
-            val selected = currentRoute == dest.route
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onNavigate(dest.route) },
-                icon = {
-                    Icon(
-                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label
-                    )
-                },
-                label = { Text(dest.label) },
-                modifier = Modifier.testTag("nav_${dest.route}")
+    val activePillColor = MaterialTheme.colorScheme.secondaryContainer
+    val activeIconColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val inactiveIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val activeLabelColor = MaterialTheme.colorScheme.onSurface
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val pillShape = remember { RoundedCornerShape(999.dp) }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                    .height(72.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                APP_DESTINATIONS.forEach { dest ->
+                    val selected = currentRoute == dest.route
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = null,
+                                indication = InstantPressIndication,
+                                role = Role.Tab,
+                                onClick = { onNavigate(dest.route) }
+                            )
+                            .semantics { this.selected = selected }
+                            .testTag("nav_${dest.route}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(30.dp)
+                                .clip(pillShape)
+                                .then(
+                                    if (selected) Modifier.background(activePillColor)
+                                    else Modifier
+                                )
+                        ) {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = dest.label,
+                                tint = if (selected) activeIconColor else inactiveIconColor
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FastText(
+                            text = dest.label,
+                            style = if (selected) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle,
+                            color = if (selected) activeLabelColor else inactiveIconColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -532,21 +642,77 @@ private fun AppNavRail(
     onNavigate: (String) -> Unit,
 ) {
     val currentRoute = currentRouteState.value
-    NavigationRail {
-        Spacer(modifier = Modifier.height(12.dp))
-        APP_DESTINATIONS.forEach { dest ->
-            val selected = currentRoute == dest.route
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onNavigate(dest.route) },
-                icon = {
-                    Icon(
-                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label
-                    )
-                },
-                label = { Text(dest.label) },
-                modifier = Modifier.testTag("rail_${dest.route}")
+    val activePillColor = MaterialTheme.colorScheme.secondaryContainer
+    val activeIconColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val inactiveIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val activeLabelColor = MaterialTheme.colorScheme.onSurface
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val pillShape = remember { RoundedCornerShape(999.dp) }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+        modifier = Modifier.fillMaxHeight()
+    ) {
+        Row(modifier = Modifier.fillMaxHeight()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .width(80.dp)
+                    .fillMaxHeight()
+                    .windowInsetsPadding(NavigationRailDefaults.windowInsets)
+                    .padding(vertical = 12.dp)
+            ) {
+                APP_DESTINATIONS.forEach { dest ->
+                    val selected = currentRoute == dest.route
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable(
+                                interactionSource = null,
+                                indication = InstantPressIndication,
+                                role = Role.Tab,
+                                onClick = { onNavigate(dest.route) }
+                            )
+                            .semantics { this.selected = selected }
+                            .padding(vertical = 4.dp)
+                            .testTag("rail_${dest.route}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(32.dp)
+                                .clip(pillShape)
+                                .then(
+                                    if (selected) Modifier.background(activePillColor)
+                                    else Modifier
+                                )
+                        ) {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = dest.label,
+                                tint = if (selected) activeIconColor else inactiveIconColor
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FastText(
+                            text = dest.label,
+                            style = if (selected) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle,
+                            color = if (selected) activeLabelColor else inactiveIconColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            VerticalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
         }
     }
@@ -556,19 +722,21 @@ private fun AppNavRail(
 private fun KeepAliveTabHost(
     currentRouteState: State<String>,
     visitedRoutes: Map<String, Boolean>,
-    content: @Composable (route: String) -> Unit,
+    content: @Composable (route: String, isActive: Boolean) -> Unit,
 ) {
     val mountedRoutes = APP_DESTINATIONS
         .map { it.route }
         .filter { visitedRoutes[it] == true }
-    val premeasured = remember { HashSet<String>(APP_DESTINATIONS.size) }
 
     Layout(
         content = {
             mountedRoutes.forEach { route ->
                 key(route) {
+                    val isActive by remember(route, currentRouteState) {
+                        derivedStateOf { currentRouteState.value == route }
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
-                        content(route)
+                        content(route, isActive)
                     }
                 }
             }
@@ -576,23 +744,7 @@ private fun KeepAliveTabHost(
     ) { measurables, constraints ->
         val activeRoute = currentRouteState.value
         val activeIdx = mountedRoutes.indexOf(activeRoute).coerceAtLeast(0)
-        var activePlaceable: androidx.compose.ui.layout.Placeable? = null
-
-        val canPremeasure = constraints.hasBoundedWidth &&
-            constraints.hasBoundedHeight &&
-            constraints.maxWidth > 0 &&
-            constraints.maxHeight > 0
-
-        measurables.forEachIndexed { idx, measurable ->
-            val route = mountedRoutes.getOrNull(idx)
-            if (idx == activeIdx) {
-                activePlaceable = measurable.measure(constraints)
-                if (route != null) premeasured.add(route)
-            } else if (canPremeasure && route != null && premeasured.add(route)) {
-                // Warm LazyColumn subcompositions once during idle background pre-warm; do not place/draw.
-                measurable.measure(constraints)
-            }
-        }
+        val activePlaceable = measurables.getOrNull(activeIdx)?.measure(constraints)
 
         layout(constraints.maxWidth, constraints.maxHeight) {
             activePlaceable?.place(0, 0)

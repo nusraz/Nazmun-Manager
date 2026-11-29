@@ -1,12 +1,14 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -14,221 +16,283 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.BajarAmberBg
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.ExpenseCoralBg
-import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.MonoTitleMediumBold
+import com.example.ui.theme.MonoTitleSmallBold
 import com.example.util.CategoryBreakdownItem
 import com.example.util.DateUtils
 import com.example.util.StatementEntryKind
 import com.example.util.StatementLedgerRow
-import java.util.Locale
 
 @Composable
 fun OutflowCategoryCard(
     item: CategoryBreakdownItem,
     onClick: () -> Unit,
+    metrics: FastCardMetrics = rememberFastCardMetrics(),
 ) {
     val isBajar = item.category == "Bajar (Grocery)"
     val accent = if (isBajar) BajarAmber else ExpenseCoral
     val trackBg = if (isBajar) BajarAmberBg else ExpenseCoralBg
-    val shareText = remember(item.sharePercent) { String.format(Locale.US, "%.1f%%", item.sharePercent) }
-    val countLabel = if (item.entryCount == 1) "1 entry" else "${item.entryCount} entries"
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val arrowPainter = rememberVectorPainter(Icons.AutoMirrored.Rounded.KeyboardArrowRight)
+    val arrowFilter = androidx.compose.runtime.remember(mutedColor) { ColorFilter.tint(mutedColor) }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .testTag("outflow_category_${item.category.lowercase().replace(" ", "_")}")
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.category,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "$countLabel • $shareText of outflow • Tap for details",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = DateUtils.formatMoney(item.totalAmount),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = accent
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "View ${item.category} entries",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            LinearProgressIndicator(
-                progress = { (item.sharePercent / 100.0).toFloat().coerceIn(0f, 1f) },
-                color = accent,
-                trackColor = trackBg,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(999.dp))
+            .fastCardSurface(surfaceColor, borderColor, metrics.corner16, metrics.stroke1)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
             )
+            .padding(14.dp)
+            .testTag("outflow_category_${item.category.lowercase().replace(" ", "_")}"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                FastText(
+                    text = item.category,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                FastText(
+                    text = item.summarySubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FastText(
+                    text = item.formattedTotal,
+                    style = MonoTitleSmallBold,
+                    color = accent
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .drawBehind {
+                            drawCenteredPainter(arrowPainter, metrics.iconSize20, arrowFilter)
+                        }
+                )
+            }
         }
+
+        FastProgressBar(
+            progress = item.progressFraction,
+            fillColor = accent,
+            trackColor = trackBg,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoryDetailsBottomSheet(
     item: CategoryBreakdownItem,
     periodTitle: String,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isBajar = item.category == "Bajar (Grocery)"
     val accent = if (isBajar) BajarAmber else ExpenseCoral
     val badgeBg = if (isBajar) BajarAmberBg else ExpenseCoralBg
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f))
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.BottomCenter
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.category,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Period: $periodTitle",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("close_category_details_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close category details"
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             Surface(
-                color = badgeBg,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                color = MaterialTheme.colorScheme.surface,
+                shape = sheetShape,
+                tonalElevation = 0.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .clip(sheetShape)
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = {}
+                    )
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
                 ) {
-                    Column {
-                        Text(
-                            text = "Category Total (${item.entryCount} ${if (item.entryCount == 1) "entry" else "entries"})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = accent
-                        )
-                        Text(
-                            text = String.format(Locale.US, "%.1f%% of selected period outflow", item.sharePercent),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(4.dp)
+                                .fastRoundedBg(
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                    cornerRadiusDp = 999.dp
+                                )
                         )
                     }
-                    Text(
-                        text = DateUtils.formatMoney(item.totalAmount),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = accent
-                    )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.category,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Period: $periodTitle",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("close_category_details_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close category details"
+                            )
+                        }
+                    }
 
-            LazyColumn(
-                contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .testTag("category_details_entry_list")
-            ) {
-                items(item.entries, key = { it.id }) { row ->
-                    CategoryDetailEntryRow(row = row)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Surface(
+                        color = badgeBg,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Category Total (${item.entryCount} ${if (item.entryCount == 1) "entry" else "entries"})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accent
+                                )
+                                Text(
+                                    text = "${DateUtils.formatGroupedNumber(item.sharePercent, 1)}% of selected period outflow",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = item.formattedTotal,
+                                style = MonoTitleMediumBold,
+                                color = accent
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider()
+
+                    val sheetMetrics = rememberFastCardMetrics()
+                    val sheetListState = rememberLazyListState()
+                    val smoothScroll = rememberSmoothScrollConnection(sheetListState)
+                    val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
+
+                    LazyColumn(
+                        state = sheetListState,
+                        flingBehavior = silkyFling,
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 460.dp)
+                            .nestedScroll(smoothScroll)
+                            .testTag("category_details_entry_list")
+                    ) {
+                        items(
+                            items = item.entries,
+                            key = { it.id },
+                            contentType = { "category_detail" }
+                        ) { row ->
+                            CategoryDetailEntryRow(row = row, metrics = sheetMetrics)
+                        }
+                    }
                 }
             }
         }
@@ -236,74 +300,75 @@ fun CategoryDetailsBottomSheet(
 }
 
 @Composable
-private fun CategoryDetailEntryRow(row: StatementLedgerRow) {
+private fun CategoryDetailEntryRow(
+    row: StatementLedgerRow,
+    metrics: FastCardMetrics,
+) {
     val isBajar = row.kind == StatementEntryKind.BAJAR
     val accent = if (isBajar) BajarAmber else ExpenseCoral
     val bg = if (isBajar) BajarAmberBg else ExpenseCoralBg
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fastCardSurface(surfaceColor, borderColor, metrics.corner14, metrics.stroke1)
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Box(
+                    modifier = Modifier
+                        .fastBgRect(bg, metrics.corner6)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Surface(color = bg, shape = RoundedCornerShape(6.dp)) {
-                        Text(
-                            text = row.kind.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                    Text(
-                        text = row.particulars,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    FastText(
+                        text = row.kind.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent
                     )
                 }
-                if (row.details.isNotBlank()) {
-                    Text(
-                        text = row.details,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = "${row.dateLabel} • ${row.bankName}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                FastText(
+                    text = row.particulars,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Text(
-                text = DateUtils.formatMoney(row.debit),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = JetBrainsMono,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = accent
+            if (row.details.isNotBlank()) {
+                FastText(
+                    text = row.details,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = mutedColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FastText(
+                text = row.dateAndBankLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = mutedColor
             )
         }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        FastText(
+            text = row.debitLabel,
+            style = MonoTitleSmallBold,
+            color = accent
+        )
     }
 }

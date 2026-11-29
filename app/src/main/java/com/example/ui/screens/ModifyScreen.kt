@@ -1,9 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,18 +12,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBasket
@@ -33,18 +36,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -53,9 +51,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,18 +73,30 @@ import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.model.epochMillisFast
 import com.example.ui.components.AddEditBankDialog
+import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.BankSelectorStrip
 import com.example.ui.components.DatePickerField
-import com.example.ui.components.bankTypeIcon
+import com.example.ui.components.ExpenseColorFilter
+import com.example.ui.components.FastCardMetrics
+import com.example.ui.components.FastText
+import com.example.ui.components.IncomeColorFilter
+import com.example.ui.components.InstantChoiceChip
+import com.example.ui.components.InstantSegmentedBar
+import com.example.ui.components.MealColorFilter
+import com.example.ui.components.drawCenteredPainter
+import com.example.ui.components.drawLeftBadgeWithPainter
+import com.example.ui.components.rememberFastCardMetrics
+import com.example.ui.components.rememberSilkyFlingBehavior
+import com.example.ui.components.rememberSmoothScrollConnection
 import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.BajarAmberBg
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.ExpenseCoralBg
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.IncomeGreenBg
-import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MealTealBg
+import com.example.ui.theme.MonoTitleSmallBold
 import com.example.ui.theme.bankAccentColors
 import com.example.util.DateUtils
 import com.example.viewmodel.LedgerDataBundle
@@ -93,36 +110,70 @@ enum class ModifyFilter(val label: String) {
     BANKS("Banks")
 }
 
+@Immutable
 private sealed interface ModifiableRow {
     val sortDay: Long
     val sortMillis: Long
     val uniqueKey: String
+    val displayTitle: String
+    val displaySubtitle: String
+    val displayAmount: String
+    val deleteLabel: String
 
-    data class TxRow(val tx: FinanceTransaction) : ModifiableRow {
+    @Immutable
+    data class TxRow(
+        val tx: FinanceTransaction,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
+        override val deleteLabel: String,
+    ) : ModifiableRow {
         override val sortDay = tx.dateEpochDay
         override val sortMillis = tx.createdAt.epochMillisFast
         override val uniqueKey = "tx_${tx.id}"
     }
 
-    data class MealRow(val meal: MealLog) : ModifiableRow {
+    @Immutable
+    data class MealRow(
+        val meal: MealLog,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
+        override val deleteLabel: String,
+    ) : ModifiableRow {
         override val sortDay = meal.dateEpochDay
         override val sortMillis = meal.createdAt.epochMillisFast
         override val uniqueKey = "meal_${meal.id}"
     }
 
-    data class BajarRow(val bajar: BajarLog) : ModifiableRow {
+    @Immutable
+    data class BajarRow(
+        val bajar: BajarLog,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
+        override val deleteLabel: String,
+    ) : ModifiableRow {
         override val sortDay = bajar.dateEpochDay
         override val sortMillis = bajar.createdAt.epochMillisFast
         override val uniqueKey = "bajar_${bajar.id}"
     }
 
-    data class BankRow(val summary: BankSummary) : ModifiableRow {
+    @Immutable
+    data class BankRow(
+        val summary: BankSummary,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
+        override val deleteLabel: String,
+    ) : ModifiableRow {
         override val sortDay = Long.MAX_VALUE
         override val sortMillis = Long.MAX_VALUE
         override val uniqueKey = "bank_${summary.bank.id}"
     }
 }
 
+@Immutable
 private data class IndexedModifiableRow(
     val row: ModifiableRow,
     val filterCategory: ModifyFilter,
@@ -139,16 +190,24 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
         bundle.transactions.size + bundle.meals.size + bundle.bajar.size + bundle.bankSummaries.size
     )
     bundle.bankSummaries.forEach { bs ->
+        val balStr = DateUtils.formatMoney(bs.currentBalance)
         list.add(
             IndexedModifiableRow(
-                row = ModifiableRow.BankRow(bs),
+                row = ModifiableRow.BankRow(
+                    summary = bs,
+                    displayTitle = bs.bank.name,
+                    displaySubtitle = "${bs.bank.accountType} • Balance: $balStr",
+                    displayAmount = balStr,
+                    deleteLabel = "Bank ${bs.bank.name}"
+                ),
                 filterCategory = ModifyFilter.BANKS,
                 searchText = bs.bank.name.lowercase()
             )
         )
     }
     bundle.transactions.forEach { tx ->
-        val cat = if (tx.type == TransactionType.INCOME.name) ModifyFilter.INCOME else ModifyFilter.EXPENSE
+        val isIncome = tx.type == TransactionType.INCOME.name
+        val cat = if (isIncome) ModifyFilter.INCOME else ModifyFilter.EXPENSE
         val text = buildString {
             append(tx.category.lowercase())
             append('\n')
@@ -160,7 +219,22 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             append('\n')
             append(dateLower(tx.dateEpochDay))
         }
-        list.add(IndexedModifiableRow(ModifiableRow.TxRow(tx), cat, text))
+        val money = DateUtils.formatMoney(tx.amount)
+        val shortDate = DateUtils.epochDayToShortDate(tx.dateEpochDay)
+        val sub = if (!tx.note.isNullOrBlank()) "$shortDate • ${tx.bankName} • ${tx.note}" else "$shortDate • ${tx.bankName}"
+        list.add(
+            IndexedModifiableRow(
+                row = ModifiableRow.TxRow(
+                    tx = tx,
+                    displayTitle = tx.category,
+                    displaySubtitle = sub,
+                    displayAmount = if (isIncome) "+$money" else "-$money",
+                    deleteLabel = "${tx.category} ($money)"
+                ),
+                filterCategory = cat,
+                searchText = text
+            )
+        )
     }
     bundle.meals.forEach { m ->
         val text = buildString {
@@ -170,7 +244,22 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             }
             append(dateLower(m.dateEpochDay))
         }
-        list.add(IndexedModifiableRow(ModifiableRow.MealRow(m), ModifyFilter.MEAL, text))
+        val totalStr = DateUtils.formatMealCount(m.totalMeals)
+        val shortDate = DateUtils.epochDayToShortDate(m.dateEpochDay)
+        val sub = "$shortDate • B:${DateUtils.formatMealCount(m.breakfastCount)} L:${DateUtils.formatMealCount(m.lunchCount)} D:${DateUtils.formatMealCount(m.dinnerCount)}"
+        list.add(
+            IndexedModifiableRow(
+                row = ModifiableRow.MealRow(
+                    meal = m,
+                    displayTitle = "Meal ($totalStr)",
+                    displaySubtitle = sub,
+                    displayAmount = "${totalStr}x",
+                    deleteLabel = "Meal on ${DateUtils.epochDayToDisplayDate(m.dateEpochDay)}"
+                ),
+                filterCategory = ModifyFilter.MEAL,
+                searchText = text
+            )
+        )
     }
     bundle.bajar.forEach { b ->
         val text = buildString {
@@ -184,7 +273,20 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             append('\n')
             append(dateLower(b.dateEpochDay))
         }
-        list.add(IndexedModifiableRow(ModifiableRow.BajarRow(b), ModifyFilter.BAJAR, text))
+        val money = DateUtils.formatMoney(b.amount)
+        list.add(
+            IndexedModifiableRow(
+                row = ModifiableRow.BajarRow(
+                    bajar = b,
+                    displayTitle = b.itemTitle,
+                    displaySubtitle = "${DateUtils.epochDayToShortDate(b.dateEpochDay)} • ${b.bankName}",
+                    displayAmount = "-$money",
+                    deleteLabel = "${b.itemTitle} ($money)"
+                ),
+                filterCategory = ModifyFilter.BAJAR,
+                searchText = text
+            )
+        )
     }
     list.sortWith(
         compareByDescending<IndexedModifiableRow> { it.row is ModifiableRow.BankRow }
@@ -238,24 +340,69 @@ fun ModifyScreen(
     val rows = remember(indexedRows, activeFilter, searchQuery) {
         filterIndexedRows(indexedRows, activeFilter, searchQuery)
     }
-
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        item {
-            Column {
-                Text("Modify Entries", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = "Edit or delete any Income, Khoroch, Meal, Bajar, or Bank",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    val listState = rememberLazyListState()
+    val smoothScroll = rememberSmoothScrollConnection(listState)
+    val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
+    val filterScrollState = rememberScrollState()
+    val onEditRow = remember {
+        { row: ModifiableRow ->
+            when (row) {
+                is ModifiableRow.TxRow -> editingTx = row.tx
+                is ModifiableRow.MealRow -> editingMeal = row.meal
+                is ModifiableRow.BajarRow -> editingBajar = row.bajar
+                is ModifiableRow.BankRow -> editingBank = row.summary.bank
             }
         }
+    }
+    val onDeleteRow = remember { { row: ModifiableRow -> pendingDelete = row } }
 
-        item {
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val errorColor = MaterialTheme.colorScheme.error
+
+    val cardMetrics = rememberFastCardMetrics()
+    val incomePainter = rememberVectorPainter(Icons.Rounded.ArrowDownward)
+    val expensePainter = rememberVectorPainter(Icons.Rounded.ArrowUpward)
+    val mealPainter = rememberVectorPainter(Icons.Rounded.Restaurant)
+    val bajarPainter = rememberVectorPainter(Icons.Rounded.ShoppingBasket)
+    val bankPainter = rememberVectorPainter(Icons.Rounded.AccountBalance)
+    val mfsPainter = rememberVectorPainter(Icons.Rounded.PhoneAndroid)
+    val cashPainter = rememberVectorPainter(Icons.Rounded.AccountBalanceWallet)
+    val cardPainter = rememberVectorPainter(Icons.Rounded.CreditCard)
+    val editPainter = rememberVectorPainter(Icons.Rounded.Edit)
+    val deletePainter = rememberVectorPainter(Icons.Rounded.DeleteOutline)
+    val editColorFilter = remember(primaryColor) { ColorFilter.tint(primaryColor) }
+    val deleteColorFilter = remember(errorColor) { ColorFilter.tint(errorColor) }
+    val bankColorFilters = remember { HashMap<String, ColorFilter>(8) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Pinned compact header, search & filter strip so LazyColumn never disposes OutlinedTextField during scroll
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FastText(
+                    text = "Modify Entries",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = titleColor
+                )
+                FastText(
+                    text = "${rows.size} items",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = mutedColor
+                )
+            }
+
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -267,86 +414,131 @@ fun ModifyScreen(
                     .fillMaxWidth()
                     .testTag("modify_search_input")
             )
-        }
 
-        item {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(filterScrollState, flingBehavior = silkyFling)
             ) {
                 ModifyFilter.entries.forEach { filter ->
-                    FilterChip(
+                    InstantChoiceChip(
                         selected = activeFilter == filter,
+                        label = filter.label,
                         onClick = { activeFilter = filter },
-                        label = { Text(filter.label) },
                         modifier = Modifier.testTag("modify_filter_${filter.name.lowercase()}")
                     )
                 }
             }
         }
 
-        if (rows.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+        LazyColumn(
+            state = listState,
+            flingBehavior = silkyFling,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(smoothScroll)
+        ) {
+            if (rows.isEmpty()) {
+                item(key = "empty_state", contentType = "empty") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = surfaceColor),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("No matching records", style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "Try clearing the search or choosing another filter.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            items(
-                items = rows,
-                key = { it.uniqueKey },
-                contentType = { row ->
-                    when (row) {
-                        is ModifiableRow.TxRow -> "tx"
-                        is ModifiableRow.MealRow -> "meal"
-                        is ModifiableRow.BajarRow -> "bajar"
-                        is ModifiableRow.BankRow -> "bank"
-                    }
-                }
-            ) { row ->
-                ModifiableItemCard(
-                    row = row,
-                    onEdit = {
-                        when (row) {
-                            is ModifiableRow.TxRow -> editingTx = row.tx
-                            is ModifiableRow.MealRow -> editingMeal = row.meal
-                            is ModifiableRow.BajarRow -> editingBajar = row.bajar
-                            is ModifiableRow.BankRow -> editingBank = row.summary.bank
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("No matching records", style = MaterialTheme.typography.titleMedium)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "Try clearing the search or choosing another filter.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedColor
+                            )
                         }
-                    },
-                    onDelete = { pendingDelete = row }
-                )
+                    }
+                }
+            } else {
+                items(
+                    items = rows,
+                    key = { it.uniqueKey },
+                    contentType = { "mod_row" }
+                ) { row ->
+                    val rowPainter: Painter
+                    val rowTint: Color
+                    val rowBg: Color
+                    val rowFilter: ColorFilter
+                    when (row) {
+                        is ModifiableRow.TxRow -> if (row.tx.type == TransactionType.INCOME.name) {
+                            rowPainter = incomePainter
+                            rowTint = IncomeGreen
+                            rowBg = IncomeGreenBg
+                            rowFilter = IncomeColorFilter
+                        } else {
+                            rowPainter = expensePainter
+                            rowTint = ExpenseCoral
+                            rowBg = ExpenseCoralBg
+                            rowFilter = ExpenseColorFilter
+                        }
+                        is ModifiableRow.MealRow -> {
+                            rowPainter = mealPainter
+                            rowTint = MealTeal
+                            rowBg = MealTealBg
+                            rowFilter = MealColorFilter
+                        }
+                        is ModifiableRow.BajarRow -> {
+                            rowPainter = bajarPainter
+                            rowTint = BajarAmber
+                            rowBg = BajarAmberBg
+                            rowFilter = BajarColorFilter
+                        }
+                        is ModifiableRow.BankRow -> {
+                            val accentKey = row.summary.bank.accentColorKey
+                            val accent = bankAccentColors(accentKey).first
+                            rowPainter = when (BankAccountType.fromRaw(row.summary.bank.accountType)) {
+                                BankAccountType.BANK -> bankPainter
+                                BankAccountType.MFS -> mfsPainter
+                                BankAccountType.CASH -> cashPainter
+                                BankAccountType.CARD -> cardPainter
+                            }
+                            rowTint = accent
+                            rowBg = accent.copy(alpha = 0.14f)
+                            rowFilter = bankColorFilters.getOrPut(accentKey) { ColorFilter.tint(accent) }
+                        }
+                    }
+                    ModifiableItemCard(
+                        row = row,
+                        metrics = cardMetrics,
+                        surfaceColor = surfaceColor,
+                        borderColor = borderColor,
+                        titleColor = titleColor,
+                        mutedColor = mutedColor,
+                        tint = rowTint,
+                        badgeBg = rowBg,
+                        iconPainter = rowPainter,
+                        iconColorFilter = rowFilter,
+                        editPainter = editPainter,
+                        deletePainter = deletePainter,
+                        editColorFilter = editColorFilter,
+                        deleteColorFilter = deleteColorFilter,
+                        onEdit = onEditRow,
+                        onDelete = onDeleteRow
+                    )
+                }
             }
         }
     }
 
     // Confirm Delete Dialog
     pendingDelete?.let { target ->
-        val label = when (target) {
-            is ModifiableRow.TxRow -> "${target.tx.category} (${DateUtils.formatMoney(target.tx.amount)})"
-            is ModifiableRow.MealRow -> "Meal on ${DateUtils.epochDayToDisplayDate(target.meal.dateEpochDay)}"
-            is ModifiableRow.BajarRow -> "${target.bajar.itemTitle} (${DateUtils.formatMoney(target.bajar.amount)})"
-            is ModifiableRow.BankRow -> "Bank ${target.summary.bank.name}"
-        }
+        val label = target.deleteLabel
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete Entry?") },
@@ -442,119 +634,109 @@ fun ModifyScreen(
 @Composable
 private fun ModifiableItemCard(
     row: ModifiableRow,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    metrics: FastCardMetrics,
+    surfaceColor: Color,
+    borderColor: Color,
+    titleColor: Color,
+    mutedColor: Color,
+    tint: Color,
+    badgeBg: Color,
+    iconPainter: Painter,
+    iconColorFilter: ColorFilter,
+    editPainter: Painter,
+    deletePainter: Painter,
+    editColorFilter: ColorFilter,
+    deleteColorFilter: ColorFilter,
+    onEdit: (ModifiableRow) -> Unit,
+    onDelete: (ModifiableRow) -> Unit,
 ) {
-    val (icon, tint, bg) = when (row) {
-        is ModifiableRow.TxRow -> if (row.tx.type == TransactionType.INCOME.name) {
-            Triple(Icons.Rounded.ArrowDownward, IncomeGreen, IncomeGreenBg)
-        } else {
-            Triple(Icons.Rounded.ArrowUpward, ExpenseCoral, ExpenseCoralBg)
-        }
-        is ModifiableRow.MealRow -> Triple(Icons.Rounded.Restaurant, MealTeal, MealTealBg)
-        is ModifiableRow.BajarRow -> Triple(Icons.Rounded.ShoppingBasket, BajarAmber, BajarAmberBg)
-        is ModifiableRow.BankRow -> {
-            val (c, _) = bankAccentColors(row.summary.bank.accentColorKey)
-            Triple(bankTypeIcon(row.summary.bank.accountType), c, c.copy(alpha = 0.14f))
-        }
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(70.dp)
+            .drawBehind {
+                drawRoundRect(color = surfaceColor, cornerRadius = metrics.corner16)
+                drawRoundRect(color = borderColor, cornerRadius = metrics.corner16, style = metrics.stroke1)
+                drawLeftBadgeWithPainter(
+                    badgeLeftPx = metrics.badgeLeft14Px,
+                    badgeSize = metrics.badgeSize42,
+                    badgeCorner = metrics.corner12,
+                    badgeBg = badgeBg,
+                    painter = iconPainter,
+                    iconSize = metrics.iconSize24,
+                    iconFilter = iconColorFilter
+                )
+            }
+            .padding(start = 68.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = bg,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.size(42.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = tint)
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                val title = when (row) {
-                    is ModifiableRow.TxRow -> row.tx.category
-                    is ModifiableRow.MealRow -> "Meal (${DateUtils.formatMealCount(row.meal.totalMeals)})"
-                    is ModifiableRow.BajarRow -> row.bajar.itemTitle
-                    is ModifiableRow.BankRow -> row.summary.bank.name
-                }
-                val subtitle = when (row) {
-                    is ModifiableRow.TxRow -> "${DateUtils.epochDayToShortDate(row.tx.dateEpochDay)} • ${row.tx.bankName}" +
-                        if (!row.tx.note.isNullOrBlank()) " • ${row.tx.note}" else ""
-                    is ModifiableRow.MealRow -> "${DateUtils.epochDayToShortDate(row.meal.dateEpochDay)} • B:${DateUtils.formatMealCount(row.meal.breakfastCount)} L:${DateUtils.formatMealCount(row.meal.lunchCount)} D:${DateUtils.formatMealCount(row.meal.dinnerCount)}"
-                    is ModifiableRow.BajarRow -> "${DateUtils.epochDayToShortDate(row.bajar.dateEpochDay)} • ${row.bajar.bankName}"
-                    is ModifiableRow.BankRow -> "${row.summary.bank.accountType} • Balance: ${DateUtils.formatMoney(row.summary.currentBalance)}"
-                }
-                val amountLabel = when (row) {
-                    is ModifiableRow.TxRow -> if (row.tx.type == TransactionType.INCOME.name) {
-                        "+${DateUtils.formatMoney(row.tx.amount)}"
-                    } else {
-                        "-${DateUtils.formatMoney(row.tx.amount)}"
-                    }
-                    is ModifiableRow.MealRow -> "${DateUtils.formatMealCount(row.meal.totalMeals)}x"
-                    is ModifiableRow.BajarRow -> "-${DateUtils.formatMoney(row.bajar.amount)}"
-                    is ModifiableRow.BankRow -> DateUtils.formatMoney(row.summary.currentBalance)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = amountLabel,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = JetBrainsMono,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = tint
-                    )
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                FastText(
+                    text = row.displayTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = titleColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                FastText(
+                    text = row.displayAmount,
+                    style = MonoTitleSmallBold,
+                    color = tint
                 )
             }
-            IconButton(
-                onClick = onEdit,
-                modifier = Modifier.testTag("edit_${row.uniqueKey}")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Edit entry",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.testTag("delete_${row.uniqueKey}")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete entry",
-                    tint = MaterialTheme.colorScheme.error
-                )
-            }
+            FastText(
+                text = row.displaySubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        Spacer(
+            modifier = Modifier
+                .size(48.dp)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = { onEdit(row) }
+                )
+                .drawBehind {
+                    drawCenteredPainter(
+                        painter = editPainter,
+                        targetSize = metrics.iconSize24,
+                        colorFilter = editColorFilter
+                    )
+                }
+                .semantics { contentDescription = "Edit entry" }
+                .testTag("edit_${row.uniqueKey}")
+        )
+        Spacer(
+            modifier = Modifier
+                .size(48.dp)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = { onDelete(row) }
+                )
+                .drawBehind {
+                    drawCenteredPainter(
+                        painter = deletePainter,
+                        targetSize = metrics.iconSize24,
+                        colorFilter = deleteColorFilter
+                    )
+                }
+                .semantics { contentDescription = "Delete entry" }
+                .testTag("delete_${row.uniqueKey}")
+        )
     }
 }
 
@@ -582,17 +764,12 @@ private fun EditTransactionDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    TransactionType.entries.forEachIndexed { idx, t ->
-                        SegmentedButton(
-                            selected = type == t,
-                            onClick = { type = t },
-                            shape = SegmentedButtonDefaults.itemShape(idx, TransactionType.entries.size)
-                        ) {
-                            Text(t.label)
-                        }
-                    }
-                }
+                InstantSegmentedBar(
+                    options = TransactionType.entries,
+                    selected = type,
+                    labelProvider = { it.label },
+                    onSelect = { type = it }
+                )
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it; err = null },

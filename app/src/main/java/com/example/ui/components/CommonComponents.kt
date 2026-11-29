@@ -45,7 +45,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -275,11 +274,13 @@ fun BankSelectorStrip(
                 }
             }
         } else {
+            val bankStripScroll = rememberScrollState()
+            val silkyFling = rememberSilkyFlingBehavior()
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(bankStripScroll, flingBehavior = silkyFling)
             ) {
                 bankSummaries.forEach { summary ->
                     val isSelected = summary.bank.id == selectedBankId
@@ -396,10 +397,10 @@ fun AddEditBankDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     BankAccountType.entries.forEach { type ->
-                        FilterChip(
+                        InstantChoiceChip(
                             selected = selectedType == type,
-                            onClick = { selectedType = type },
-                            label = { Text(type.label) }
+                            label = type.label,
+                            onClick = { selectedType = type }
                         )
                     }
                 }

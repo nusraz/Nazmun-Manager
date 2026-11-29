@@ -170,6 +170,21 @@ object PdfStatementGenerator {
                     ctx.drawCategoryBreakdownSection(nextSection++)
                 }
             }
+            ReportCategoryFilter.INCOME -> {
+                if (statement.bankSummaries.isNotEmpty()) {
+                    ctx.drawBankBalancesSection(nextSection++)
+                }
+                ctx.drawStatementLedgerSection(nextSection++)
+            }
+            ReportCategoryFilter.KHOROCH -> {
+                if (statement.bankSummaries.isNotEmpty()) {
+                    ctx.drawBankBalancesSection(nextSection++)
+                }
+                ctx.drawStatementLedgerSection(nextSection++)
+                if (statement.categoryTotals.isNotEmpty()) {
+                    ctx.drawCategoryBreakdownSection(nextSection++)
+                }
+            }
             ReportCategoryFilter.MEALS -> {
                 ctx.drawMealStatementSection(forceShowEmpty = true, sectionIndex = nextSection++)
             }
@@ -374,8 +389,10 @@ object PdfStatementGenerator {
         }
 
         fun drawSummaryGrid() {
-            val isMealsOnly = statement.categoryFilter == ReportCategoryFilter.MEALS
-            val boxHeight = if (isMealsOnly) 52f else 96f
+            val singleRowGrid = statement.categoryFilter == ReportCategoryFilter.MEALS ||
+                statement.categoryFilter == ReportCategoryFilter.INCOME ||
+                statement.categoryFilter == ReportCategoryFilter.KHOROCH
+            val boxHeight = if (singleRowGrid) 52f else 96f
             ensureSpace(boxHeight + 10f)
             val c = canvas
             if (c != null) {
@@ -391,56 +408,72 @@ object PdfStatementGenerator {
                     c.drawLine(vx, y + 8f, vx, y + boxHeight - 8f, strokePaint)
                 }
 
-                if (isMealsOnly) {
-                    drawKpiCell(c, 0, y, colW, "TOTAL MEALS", DateUtils.formatMealCount(statement.totalMeals), BRAND_EMERALD_DARK)
-                    drawKpiCell(c, 1, y, colW, "MEAL DAYS", "${statement.meals.size} days", INK_PRIMARY)
-                    drawKpiCell(c, 2, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
-                    drawKpiCell(
-                        c,
-                        3,
-                        y,
-                        colW,
-                        "PER-MEAL RATE",
-                        if (statement.totalMeals > 0) StatementBuilder.formatPdfAmount(statement.mealRate) else "N/A",
-                        BRAND_EMERALD_DARK
-                    )
-                } else {
-                    val midY = y + boxHeight / 2f
-                    c.drawLine(MARGIN_X + 8f, midY, PAGE_WIDTH - MARGIN_X - 8f, midY, strokePaint)
-
-                    // Row 1 KPIs
-                    drawKpiCell(c, 0, y, colW, "TOTAL INCOME", StatementBuilder.formatPdfAmount(statement.totalIncome), INCOME_GREEN)
-                    drawKpiCell(c, 1, y, colW, "GENERAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
-                    drawKpiCell(c, 2, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
-                    drawKpiCell(
-                        c,
-                        3,
-                        y,
-                        colW,
-                        "NET CASHFLOW",
-                        StatementBuilder.formatPdfAmount(statement.netCashflow, showSign = true),
-                        if (statement.netCashflow >= 0) INCOME_GREEN else EXPENSE_RED
-                    )
-
-                    // Row 2 KPIs
-                    if (statement.categoryFilter == ReportCategoryFilter.ENTRIES) {
-                        drawKpiCell(c, 0, midY, colW, "TOTAL OUTFLOW", StatementBuilder.formatPdfAmount(statement.totalOutflow), EXPENSE_RED)
-                        drawKpiCell(c, 1, midY, colW, "CATEGORIES", "${statement.categoryTotals.size} types", INK_PRIMARY)
-                        drawKpiCell(c, 2, midY, colW, "LEDGER ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
-                        drawKpiCell(c, 3, midY, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
-                    } else {
-                        drawKpiCell(c, 0, midY, colW, "TOTAL MEALS", DateUtils.formatMealCount(statement.totalMeals), BRAND_EMERALD_DARK)
+                when (statement.categoryFilter) {
+                    ReportCategoryFilter.MEALS -> {
+                        drawKpiCell(c, 0, y, colW, "TOTAL MEALS", DateUtils.formatMealCount(statement.totalMeals), BRAND_EMERALD_DARK)
+                        drawKpiCell(c, 1, y, colW, "MEAL DAYS", "${statement.meals.size} days", INK_PRIMARY)
+                        drawKpiCell(c, 2, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
                         drawKpiCell(
                             c,
-                            1,
-                            midY,
+                            3,
+                            y,
                             colW,
                             "PER-MEAL RATE",
                             if (statement.totalMeals > 0) StatementBuilder.formatPdfAmount(statement.mealRate) else "N/A",
                             BRAND_EMERALD_DARK
                         )
-                        drawKpiCell(c, 2, midY, colW, "STATEMENT ENTRIES", "${statement.totalEntryCount} items", INK_PRIMARY)
-                        drawKpiCell(c, 3, midY, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                    }
+                    ReportCategoryFilter.INCOME -> {
+                        drawKpiCell(c, 0, y, colW, "TOTAL INCOME", StatementBuilder.formatPdfAmount(statement.totalIncome), INCOME_GREEN)
+                        drawKpiCell(c, 1, y, colW, "INCOME ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
+                        drawKpiCell(c, 2, y, colW, "ACCOUNTS", "${statement.bankSummaries.size} banks", INK_PRIMARY)
+                        drawKpiCell(c, 3, y, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                    }
+                    ReportCategoryFilter.KHOROCH -> {
+                        drawKpiCell(c, 0, y, colW, "GENERAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
+                        drawKpiCell(c, 1, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
+                        drawKpiCell(c, 2, y, colW, "TOTAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalOutflow), EXPENSE_RED)
+                        drawKpiCell(c, 3, y, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                    }
+                    ReportCategoryFilter.ALL,
+                    ReportCategoryFilter.ENTRIES -> {
+                        val midY = y + boxHeight / 2f
+                        c.drawLine(MARGIN_X + 8f, midY, PAGE_WIDTH - MARGIN_X - 8f, midY, strokePaint)
+
+                        // Row 1 KPIs
+                        drawKpiCell(c, 0, y, colW, "TOTAL INCOME", StatementBuilder.formatPdfAmount(statement.totalIncome), INCOME_GREEN)
+                        drawKpiCell(c, 1, y, colW, "GENERAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
+                        drawKpiCell(c, 2, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
+                        drawKpiCell(
+                            c,
+                            3,
+                            y,
+                            colW,
+                            "NET CASHFLOW",
+                            StatementBuilder.formatPdfAmount(statement.netCashflow, showSign = true),
+                            if (statement.netCashflow >= 0) INCOME_GREEN else EXPENSE_RED
+                        )
+
+                        // Row 2 KPIs
+                        if (statement.categoryFilter == ReportCategoryFilter.ENTRIES) {
+                            drawKpiCell(c, 0, midY, colW, "TOTAL OUTFLOW", StatementBuilder.formatPdfAmount(statement.totalOutflow), EXPENSE_RED)
+                            drawKpiCell(c, 1, midY, colW, "CATEGORIES", "${statement.categoryTotals.size} types", INK_PRIMARY)
+                            drawKpiCell(c, 2, midY, colW, "LEDGER ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
+                            drawKpiCell(c, 3, midY, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                        } else {
+                            drawKpiCell(c, 0, midY, colW, "TOTAL MEALS", DateUtils.formatMealCount(statement.totalMeals), BRAND_EMERALD_DARK)
+                            drawKpiCell(
+                                c,
+                                1,
+                                midY,
+                                colW,
+                                "PER-MEAL RATE",
+                                if (statement.totalMeals > 0) StatementBuilder.formatPdfAmount(statement.mealRate) else "N/A",
+                                BRAND_EMERALD_DARK
+                            )
+                            drawKpiCell(c, 2, midY, colW, "STATEMENT ENTRIES", "${statement.totalEntryCount} items", INK_PRIMARY)
+                            drawKpiCell(c, 3, midY, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                        }
                     }
                 }
             }
@@ -521,7 +554,12 @@ object PdfStatementGenerator {
         }
 
         fun drawStatementLedgerSection(sectionIndex: Int = 2) {
-            drawSectionHeading("$sectionIndex. ACCOUNT STATEMENT LEDGER (INCOME, KHOROCH & BAJAR)")
+            val sectionTitle = when (statement.categoryFilter) {
+                ReportCategoryFilter.INCOME -> "$sectionIndex. INCOME STATEMENT LEDGER"
+                ReportCategoryFilter.KHOROCH -> "$sectionIndex. KHOROCH & BAJAR STATEMENT LEDGER"
+                else -> "$sectionIndex. ACCOUNT STATEMENT LEDGER (INCOME, KHOROCH & BAJAR)"
+            }
+            drawSectionHeading(sectionTitle)
             // Width sum = CONTENT_WIDTH (~527)
             val cols = floatArrayOf(68f, 179f, 72f, 66f, 66f, CONTENT_WIDTH - 451f)
             val drawHeader = {
@@ -545,8 +583,13 @@ object PdfStatementGenerator {
                     strokePaint.color = BORDER_LIGHT
                     c.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + emptyH, strokePaint)
                     mutedPaint.textAlign = Paint.Align.CENTER
+                    val emptyMsg = when (statement.categoryFilter) {
+                        ReportCategoryFilter.INCOME -> "No income entries recorded for ${statement.periodTitle}."
+                        ReportCategoryFilter.KHOROCH -> "No khoroch or bajar entries recorded for ${statement.periodTitle}."
+                        else -> "No income, expense, or bajar entries recorded for ${statement.periodTitle}."
+                    }
                     c.drawText(
-                        "No income, expense, or bajar entries recorded for ${statement.periodTitle}.",
+                        emptyMsg,
                         PAGE_WIDTH / 2f,
                         y + 17f,
                         mutedPaint

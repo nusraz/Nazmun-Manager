@@ -39,6 +39,8 @@ enum class ReportPeriodMode(val label: String, val statementLabel: String) {
 enum class ReportCategoryFilter(val label: String, val statementTitle: String) {
     ALL("All", "Complete Statement"),
     ENTRIES("Entries Statement", "Entries Statement"),
+    INCOME("Income Only", "Income Statement"),
+    KHOROCH("Khoroch Only", "Khoroch Statement"),
     MEALS("Meal Statement", "Meal Statement")
 }
 

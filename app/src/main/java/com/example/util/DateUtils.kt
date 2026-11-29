@@ -1,7 +1,5 @@
 package com.example.util
 
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -52,15 +50,39 @@ object DateUtils {
         SimpleDateFormat("MMMM yyyy", Locale.US).apply { timeZone = UTC_TZ }
     }
 
-    private val moneyFmtLocal = ThreadLocal.withInitial {
-        DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US))
-    }
-
-    private val mealFmtLocal = ThreadLocal.withInitial {
-        DecimalFormat("#,##0.#", DecimalFormatSymbols.getInstance(Locale.US))
-    }
-
     private val reusableDateLocal = ThreadLocal.withInitial { Date(0L) }
+
+    fun formatGroupedNumber(absAmount: Double, maxDecimals: Int): String {
+        if (!absAmount.isFinite() || absAmount == 0.0) return "0"
+        val cleanAbs = abs(absAmount)
+        val scale = if (maxDecimals == 1) 10L else 100L
+        if (cleanAbs < 9_000_000_000_000.0) {
+            val scaled = kotlin.math.round(cleanAbs * scale).toLong()
+            if (scaled == 0L) return "0"
+            val intPart = scaled / scale
+            val fracPart = (scaled % scale).toInt()
+            val intDigits = intPart.toString()
+            val len = intDigits.length
+            val sb = StringBuilder(len + len / 3 + 4)
+            for (i in 0 until len) {
+                if (i > 0 && (len - i) % 3 == 0) sb.append(',')
+                sb.append(intDigits[i])
+            }
+            if (fracPart > 0) {
+                sb.append('.')
+                if (maxDecimals == 2) {
+                    val tens = fracPart / 10
+                    val ones = fracPart % 10
+                    sb.append(('0'.code + tens).toChar())
+                    if (ones != 0) sb.append(('0'.code + ones).toChar())
+                } else {
+                    sb.append(('0'.code + fracPart).toChar())
+                }
+            }
+            return sb.toString()
+        }
+        return cleanAbs.toLong().toString()
+    }
 
     private fun formatEpochDay(epochDay: Long, formatter: SimpleDateFormat): String {
         val d = reusableDateLocal.get()!!
@@ -180,15 +202,16 @@ object DateUtils {
     }
 
     fun formatMoney(amount: Double, showSign: Boolean = false): String {
-        val absFormatted = moneyFmtLocal.get()!!.format(abs(amount))
+        val absFormatted = formatGroupedNumber(amount, 2)
         return when {
-            amount < 0 -> "-৳ $absFormatted"
-            showSign && amount > 0 -> "+৳ $absFormatted"
+            amount < 0 && absFormatted != "0" -> "-৳ $absFormatted"
+            showSign && amount > 0 && absFormatted != "0" -> "+৳ $absFormatted"
             else -> "৳ $absFormatted"
         }
     }
 
     fun formatMealCount(count: Double): String {
-        return mealFmtLocal.get()!!.format(count)
+        val absFormatted = formatGroupedNumber(count, 1)
+        return if (count < 0 && absFormatted != "0") "-$absFormatted" else absFormatted
     }
 }

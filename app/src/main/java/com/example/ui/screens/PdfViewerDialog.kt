@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -64,11 +62,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.rememberSilkyFlingBehavior
+import com.example.ui.components.rememberSmoothScrollConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -164,6 +165,8 @@ fun PdfPreviewScreen(
     }
 
     val listState = rememberLazyListState()
+    val smoothScroll = rememberSmoothScrollConnection(listState)
+    val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
     val currentPageDisplay by remember(pageCount) {
         derivedStateOf {
             if (pageCount <= 0) 0 else (listState.firstVisibleItemIndex + 1).coerceIn(1, pageCount)
@@ -355,11 +358,7 @@ fun PdfPreviewScreen(
 
                 else -> {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val targetPageWidth by animateDpAsState(
-                            targetValue = maxWidth * zoomScale,
-                            animationSpec = tween(140),
-                            label = "pdf_page_width"
-                        )
+                        val targetPageWidth = maxWidth * zoomScale
                         val horizontalScrollState = rememberScrollState()
 
                         Box(
@@ -372,6 +371,7 @@ fun PdfPreviewScreen(
                         ) {
                             LazyColumn(
                                 state = listState,
+                                flingBehavior = silkyFling,
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     end = 12.dp,
@@ -382,6 +382,7 @@ fun PdfPreviewScreen(
                                 modifier = Modifier
                                     .width(targetPageWidth)
                                     .fillMaxHeight()
+                                    .nestedScroll(smoothScroll)
                                     .testTag("pdf_viewer_page_list")
                             ) {
                                 items(
@@ -465,20 +466,18 @@ private fun renderPageBitmap(
     pageIndex: Int,
     targetWidth: Int,
 ): Bitmap? {
-    return try {
+    return runCatching {
         if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) return null
         val page = pdfRenderer.openPage(pageIndex)
         try {
             val ratio = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
             val targetHeight = (targetWidth * ratio).roundToInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.RGB_565)
+            val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(android.graphics.Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             bitmap
         } finally {
-            page.close()
+            runCatching { page.close() }
         }
-    } catch (_: IllegalStateException) {
-        null
-    }
+    }.getOrNull()
 }

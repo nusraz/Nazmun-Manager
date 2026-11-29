@@ -104,3 +104,43 @@ val AppTypography = Typography(
         lineHeight = 14.sp
     )
 )
+
+val MonoDisplaySmallBold = AppTypography.displaySmall.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Bold
+)
+
+val MonoHeadlineMediumBold = AppTypography.headlineMedium.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Bold
+)
+
+val MonoTitleLargeBold = AppTypography.titleLarge.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Bold
+)
+
+val MonoTitleMediumBold = AppTypography.titleMedium.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Bold
+)
+
+val MonoTitleSmallBold = AppTypography.titleSmall.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Bold
+)
+
+val MonoLabelMediumBold = AppTypography.labelMedium.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Bold
+)
+
+val MonoLabelLargeBold = AppTypography.labelLarge.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Bold
+)
+
+val MonoLabelSmallNormal = AppTypography.labelSmall.copy(
+    fontFamily = JetBrainsMono,
+    fontWeight = FontWeight.Normal
+)
