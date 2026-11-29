@@ -121,7 +121,45 @@ fun onGoogleSignInClicked(
         try {
             val activity = context.findActivity()
                 ?: throw IllegalStateException("Activity context required for Google Sign-In")
-            val cred = credentialManager.getCredential(activity, request).credential
+            var cred: androidx.credentials.Credential? = null
+            var lastCancellationEx: GetCredentialCancellationException? = null
+
+            try {
+                cred = credentialManager.getCredential(activity, request).credential
+            } catch (e: GetCredentialCancellationException) {
+                lastCancellationEx = e
+                Log.w("Auth", "GetSignInWithGoogleOption cancelled/failed: ${e.message}")
+                if (e.message?.contains("16") == true || e.message?.contains("reauth", ignoreCase = true) == true) {
+                    try {
+                        val fallbackOption = GetGoogleIdOption.Builder()
+                            .setFilterByAuthorizedAccounts(false)
+                            .setServerClientId(clientId)
+                            .setAutoSelectEnabled(false)
+                            .build()
+                        val fallbackRequest = GetCredentialRequest.Builder()
+                            .addCredentialOption(fallbackOption)
+                            .build()
+                        cred = credentialManager.getCredential(activity, fallbackRequest).credential
+                        lastCancellationEx = null
+                    } catch (e2: GetCredentialCancellationException) {
+                        lastCancellationEx = e2
+                        Log.w("Auth", "Fallback GetGoogleIdOption cancelled: ${e2.message}")
+                    }
+                }
+            }
+
+            if (lastCancellationEx != null) {
+                val msg = lastCancellationEx.message
+                if (isConfigErrorCancellation(msg)) {
+                    onAuthError(
+                        "Google Sign-In configuration error ($msg). Please rebuild the APK with the repository debug.keystore."
+                    )
+                } else {
+                    onAuthCancelled()
+                }
+                return@launch
+            }
+
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 val result = Firebase.auth.signInWithCredential(
@@ -134,15 +172,6 @@ fun onGoogleSignInClicked(
                 }
             } else {
                 onAuthError("Unexpected credential type returned.")
-            }
-        } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            if (isConfigErrorCancellation(e.message)) {
-                onAuthError(
-                    "Google Sign-In configuration error (${e.message}). Please rebuild with matching debug.keystore and google-services.json."
-                )
-            } else {
-                onAuthCancelled()
             }
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials available on device", e)
