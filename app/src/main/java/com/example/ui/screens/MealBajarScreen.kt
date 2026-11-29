@@ -244,7 +244,7 @@ fun MealBajarScreen(
                     )
                 }
             } else {
-                items(monthMeals, key = { it.id }) { meal ->
+                items(monthMeals, key = { it.id }, contentType = { "meal" }) { meal ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         shape = RoundedCornerShape(16.dp),
@@ -304,7 +304,7 @@ fun MealBajarScreen(
                     )
                 }
             } else {
-                items(monthBajar, key = { it.id }) { bajar ->
+                items(monthBajar, key = { it.id }, contentType = { "bajar" }) { bajar ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         shape = RoundedCornerShape(16.dp),

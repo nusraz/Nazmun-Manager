@@ -607,7 +607,17 @@ fun DashboardScreen(
                 }
             }
         } else {
-            items(recentItems, key = { it.key }) { item ->
+            items(
+                items = recentItems,
+                key = { it.key },
+                contentType = { item ->
+                    when (item) {
+                        is RecentFeedItem.Tx -> "tx"
+                        is RecentFeedItem.Bajar -> "bajar"
+                        is RecentFeedItem.Meal -> "meal"
+                    }
+                }
+            ) { item ->
                 RecentItemRow(item)
             }
         }

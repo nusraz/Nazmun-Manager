@@ -190,10 +190,9 @@ fun ReportsScreen(
         }
     }
 
-    val computedReport = remember(
+    val baseReport = remember(
         bundle,
         mode,
-        categoryFilter,
         periodTitle,
         userName,
         selectedEpochDay,
@@ -205,7 +204,7 @@ fun ReportsScreen(
         computeReportState(
             bundle = bundle,
             mode = mode,
-            categoryFilter = categoryFilter,
+            categoryFilter = ReportCategoryFilter.ALL,
             periodTitle = periodTitle,
             userName = userName,
             selectedEpochDay = selectedEpochDay,
@@ -215,10 +214,13 @@ fun ReportsScreen(
             effectiveEnd = effectiveEnd
         )
     }
-    val filteredTx = computedReport.filteredTx
-    val filteredBajar = computedReport.filteredBajar
-    val filteredMeals = computedReport.filteredMeals
-    val statement = computedReport.statement
+    val filteredTx = baseReport.filteredTx
+    val filteredBajar = baseReport.filteredBajar
+    val filteredMeals = baseReport.filteredMeals
+    val statement = remember(baseReport, categoryFilter) {
+        if (baseReport.statement.categoryFilter == categoryFilter) baseReport.statement
+        else baseReport.statement.copy(categoryFilter = categoryFilter)
+    }
     var cachedPdfForStatement by remember { mutableStateOf<Pair<FinancialStatementData, File>?>(null) }
 
     var showAllStatementEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
@@ -501,7 +503,11 @@ fun ReportsScreen(
                     )
                 }
             }
-            items(statement.categoryBreakdowns, key = { "cat_${it.category}" }) { item ->
+            items(
+                items = statement.categoryBreakdowns,
+                key = { "cat_${it.category}" },
+                contentType = { "outflow_category" }
+            ) { item ->
                 OutflowCategoryCard(
                     item = item,
                     onClick = { selectedCategory = item }
@@ -531,7 +537,11 @@ fun ReportsScreen(
                     EmptyStatementCard(periodTitle = periodTitle)
                 }
             } else {
-                items(visibleLedgerRows, key = { it.id }) { row ->
+                items(
+                    items = visibleLedgerRows,
+                    key = { it.id },
+                    contentType = { "ledger_row" }
+                ) { row ->
                     StatementLedgerRowCard(row = row)
                 }
                 if (statement.ledgerRows.size > 3) {
@@ -585,7 +595,11 @@ fun ReportsScreen(
                     EmptyStatementCard(periodTitle = periodTitle)
                 }
             } else {
-                items(visibleMeals, key = { "meal_${it.id}" }) { meal ->
+                items(
+                    items = visibleMeals,
+                    key = { "meal_${it.id}" },
+                    contentType = { "meal_row" }
+                ) { meal ->
                     StatementMealRowCard(meal = meal)
                 }
                 if (statement.meals.size > 3) {
@@ -623,7 +637,11 @@ fun ReportsScreen(
             item {
                 Text("Current Bank Balances", style = MaterialTheme.typography.titleLarge)
             }
-            items(bundle.bankSummaries, key = { it.bank.id }) { bs ->
+            items(
+                items = bundle.bankSummaries,
+                key = { it.bank.id },
+                contentType = { "bank_balance" }
+            ) { bs ->
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(14.dp),

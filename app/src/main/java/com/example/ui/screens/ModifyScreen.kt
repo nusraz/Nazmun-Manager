@@ -311,7 +311,18 @@ fun ModifyScreen(
                 }
             }
         } else {
-            items(rows, key = { it.uniqueKey }) { row ->
+            items(
+                items = rows,
+                key = { it.uniqueKey },
+                contentType = { row ->
+                    when (row) {
+                        is ModifiableRow.TxRow -> "tx"
+                        is ModifiableRow.MealRow -> "meal"
+                        is ModifiableRow.BajarRow -> "bajar"
+                        is ModifiableRow.BankRow -> "bank"
+                    }
+                }
+            ) { row ->
                 ModifiableItemCard(
                     row = row,
                     onEdit = {

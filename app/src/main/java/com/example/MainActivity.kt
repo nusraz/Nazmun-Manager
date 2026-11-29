@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -191,8 +193,12 @@ private fun HisabKhataMain(
         }
     }
 
-    var currentRoute by rememberSaveable { mutableStateOf("dashboard") }
-    val visitedTabs = remember { mutableStateMapOf("dashboard" to true) }
+    val currentRouteState = rememberSaveable { mutableStateOf("dashboard") }
+    val visitedTabs = remember {
+        mutableStateMapOf("dashboard" to true).apply {
+            this[currentRouteState.value] = true
+        }
+    }
 
     var pendingEntryTab by remember { mutableStateOf(EntryTab.INCOME_EXPENSE) }
     var entryTabNonce by remember { mutableIntStateOf(0) }
@@ -201,13 +207,25 @@ private fun HisabKhataMain(
     val navigateTo: (String) -> Unit = remember {
         { route ->
             visitedTabs[route] = true
-            currentRoute = route
+            currentRouteState.value = route
         }
     }
 
-    BackHandler(enabled = currentRoute != "dashboard" && !showSheetsDialog) {
-        currentRoute = "dashboard"
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        for (dest in APP_DESTINATIONS) {
+            if (visitedTabs[dest.route] != true) {
+                withFrameNanos { }
+                visitedTabs[dest.route] = true
+            }
+        }
     }
+
+    TabBackHandler(
+        currentRouteState = currentRouteState,
+        blockedByDialog = showSheetsDialog,
+        onBackToDashboard = { currentRouteState.value = "dashboard" }
+    )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
@@ -217,23 +235,10 @@ private fun HisabKhataMain(
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar {
-                        APP_DESTINATIONS.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTo(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label) },
-                                modifier = Modifier.testTag("nav_${dest.route}")
-                            )
-                        }
-                    }
+                    AppBottomBar(
+                        currentRouteState = currentRouteState,
+                        onNavigate = navigateTo
+                    )
                 }
             }
         ) { innerPadding ->
@@ -243,24 +248,10 @@ private fun HisabKhataMain(
                     .padding(innerPadding)
             ) {
                 if (useRail) {
-                    NavigationRail {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        APP_DESTINATIONS.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTo(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label) },
-                                modifier = Modifier.testTag("rail_${dest.route}")
-                            )
-                        }
-                    }
+                    AppNavRail(
+                        currentRouteState = currentRouteState,
+                        onNavigate = navigateTo
+                    )
                 }
 
                 Box(
@@ -396,7 +387,7 @@ private fun HisabKhataMain(
                                 }
 
                                 KeepAliveTabHost(
-                                    currentRoute = currentRoute,
+                                    currentRouteState = currentRouteState,
                                     visitedRoutes = visitedTabs,
                                 ) { route ->
                                     when (route) {
@@ -499,15 +490,78 @@ private fun HisabKhataMain(
 }
 
 @Composable
+private fun TabBackHandler(
+    currentRouteState: State<String>,
+    blockedByDialog: Boolean,
+    onBackToDashboard: () -> Unit,
+) {
+    BackHandler(
+        enabled = currentRouteState.value != "dashboard" && !blockedByDialog,
+        onBack = onBackToDashboard
+    )
+}
+
+@Composable
+private fun AppBottomBar(
+    currentRouteState: State<String>,
+    onNavigate: (String) -> Unit,
+) {
+    val currentRoute = currentRouteState.value
+    NavigationBar {
+        APP_DESTINATIONS.forEach { dest ->
+            val selected = currentRoute == dest.route
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onNavigate(dest.route) },
+                icon = {
+                    Icon(
+                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                        contentDescription = dest.label
+                    )
+                },
+                label = { Text(dest.label) },
+                modifier = Modifier.testTag("nav_${dest.route}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppNavRail(
+    currentRouteState: State<String>,
+    onNavigate: (String) -> Unit,
+) {
+    val currentRoute = currentRouteState.value
+    NavigationRail {
+        Spacer(modifier = Modifier.height(12.dp))
+        APP_DESTINATIONS.forEach { dest ->
+            val selected = currentRoute == dest.route
+            NavigationRailItem(
+                selected = selected,
+                onClick = { onNavigate(dest.route) },
+                icon = {
+                    Icon(
+                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                        contentDescription = dest.label
+                    )
+                },
+                label = { Text(dest.label) },
+                modifier = Modifier.testTag("rail_${dest.route}")
+            )
+        }
+    }
+}
+
+@Composable
 private fun KeepAliveTabHost(
-    currentRoute: String,
+    currentRouteState: State<String>,
     visitedRoutes: Map<String, Boolean>,
     content: @Composable (route: String) -> Unit,
 ) {
     val mountedRoutes = APP_DESTINATIONS
         .map { it.route }
-        .filter { visitedRoutes[it] == true || it == currentRoute }
-    val activeIndex = mountedRoutes.indexOf(currentRoute).coerceAtLeast(0)
+        .filter { visitedRoutes[it] == true }
+    val premeasured = remember { HashSet<String>(APP_DESTINATIONS.size) }
 
     Layout(
         content = {
@@ -520,10 +574,28 @@ private fun KeepAliveTabHost(
             }
         }
     ) { measurables, constraints ->
-        val activeMeasurable = measurables.getOrNull(activeIndex)
-        val placeable = activeMeasurable?.measure(constraints)
+        val activeRoute = currentRouteState.value
+        val activeIdx = mountedRoutes.indexOf(activeRoute).coerceAtLeast(0)
+        var activePlaceable: androidx.compose.ui.layout.Placeable? = null
+
+        val canPremeasure = constraints.hasBoundedWidth &&
+            constraints.hasBoundedHeight &&
+            constraints.maxWidth > 0 &&
+            constraints.maxHeight > 0
+
+        measurables.forEachIndexed { idx, measurable ->
+            val route = mountedRoutes.getOrNull(idx)
+            if (idx == activeIdx) {
+                activePlaceable = measurable.measure(constraints)
+                if (route != null) premeasured.add(route)
+            } else if (canPremeasure && route != null && premeasured.add(route)) {
+                // Warm LazyColumn subcompositions once during idle background pre-warm; do not place/draw.
+                measurable.measure(constraints)
+            }
+        }
+
         layout(constraints.maxWidth, constraints.maxHeight) {
-            placeable?.place(0, 0)
+            activePlaceable?.place(0, 0)
         }
     }
 }

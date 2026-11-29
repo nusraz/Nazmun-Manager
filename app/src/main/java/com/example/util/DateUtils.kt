@@ -7,11 +7,27 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 object DateUtils {
     private const val MILLIS_PER_DAY = 86_400_000L
+    private const val MAX_CACHE_ENTRIES = 2048
     private val UTC_TZ: TimeZone = TimeZone.getTimeZone("UTC")
+
+    private val displayDateCache = ConcurrentHashMap<Long, String>(128)
+    private val shortDateCache = ConcurrentHashMap<Long, String>(128)
+    private val isoDateCache = ConcurrentHashMap<Long, String>(128)
+    private val yearMonthCache = ConcurrentHashMap<Long, String>(128)
+    private val yearMonthDisplayCache = ConcurrentHashMap<String, String>(64)
+
+    private inline fun <K : Any, V : Any> cachedPut(cache: ConcurrentHashMap<K, V>, key: K, compute: () -> V): V {
+        cache[key]?.let { return it }
+        if (cache.size >= MAX_CACHE_ENTRIES) cache.clear()
+        val computed = compute()
+        cache[key] = computed
+        return computed
+    }
 
     private val utcCalendarLocal = ThreadLocal.withInitial {
         Calendar.getInstance(UTC_TZ)
@@ -100,11 +116,11 @@ object DateUtils {
         return sb.toString()
     }
 
-    fun epochDayToYearMonth(epochDay: Long): String {
+    fun epochDayToYearMonth(epochDay: Long): String = cachedPut(yearMonthCache, epochDay) {
         val cal = utcCalendarLocal.get()!!.apply {
             timeInMillis = epochDay * MILLIS_PER_DAY
         }
-        return formatYearMonth(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+        formatYearMonth(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
     fun epochDayToYear(epochDay: Long): Long {
@@ -114,14 +130,17 @@ object DateUtils {
         return cal.get(Calendar.YEAR).toLong()
     }
 
-    fun epochDayToDisplayDate(epochDay: Long): String =
+    fun epochDayToDisplayDate(epochDay: Long): String = cachedPut(displayDateCache, epochDay) {
         formatEpochDay(epochDay, displayDateFmtLocal.get()!!)
+    }
 
-    fun epochDayToShortDate(epochDay: Long): String =
+    fun epochDayToShortDate(epochDay: Long): String = cachedPut(shortDateCache, epochDay) {
         formatEpochDay(epochDay, shortDateFmtLocal.get()!!)
+    }
 
-    fun epochDayToIsoDate(epochDay: Long): String =
+    fun epochDayToIsoDate(epochDay: Long): String = cachedPut(isoDateCache, epochDay) {
         formatEpochDay(epochDay, isoDateFmtLocal.get()!!)
+    }
 
     fun isoDateToEpochDay(iso: String): Long? {
         return try {
@@ -148,16 +167,16 @@ object DateUtils {
         return formatYearMonth(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
     }
 
-    fun yearMonthToDisplay(yearMonth: String): String {
+    fun yearMonthToDisplay(yearMonth: String): String = cachedPut(yearMonthDisplayCache, yearMonth) {
         val dashIdx = yearMonth.indexOf('-')
-        if (dashIdx <= 0 || dashIdx >= yearMonth.length - 1) return yearMonth
-        val y = yearMonth.substring(0, dashIdx).toIntOrNull() ?: return yearMonth
+        if (dashIdx <= 0 || dashIdx >= yearMonth.length - 1) return@cachedPut yearMonth
+        val y = yearMonth.substring(0, dashIdx).toIntOrNull() ?: return@cachedPut yearMonth
         val m = (yearMonth.substring(dashIdx + 1).toIntOrNull() ?: 1) - 1
         val cal = utcCalendarLocal.get()!!.apply {
             clear()
             set(y, m, 1)
         }
-        return monthYearFmtLocal.get()!!.format(cal.time)
+        monthYearFmtLocal.get()!!.format(cal.time)
     }
 
     fun formatMoney(amount: Double, showSign: Boolean = false): String {

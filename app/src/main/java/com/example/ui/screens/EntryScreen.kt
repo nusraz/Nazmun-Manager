@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,9 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -88,7 +90,10 @@ fun EntryScreen(
     onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
     onSaveBajar: (String, Double, BankAccount, String?, Long, () -> Unit) -> Unit,
 ) {
-    var activeTab by remember(initialTab, entryTabNonce) { mutableStateOf(initialTab) }
+    val activeTabState = remember { mutableStateOf(initialTab) }
+    LaunchedEffect(initialTab, entryTabNonce) {
+        activeTabState.value = initialTab
+    }
     var showAddBankDialog by remember { mutableStateOf(false) }
 
     // Shared selected bank ID across Income/Expense & Bajar
@@ -123,46 +128,36 @@ fun EntryScreen(
     var bajarEpochDay by remember { mutableLongStateOf(DateUtils.todayEpochDay()) }
     var bajarError by remember { mutableStateOf<String?>(null) }
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+    Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
     ) {
-        item {
-            Column {
-                Text("New Entry", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = "Log daily Income, Khoroch, Meal counts, or Bajar expenses",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Column {
+            Text("New Entry", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                text = "Log daily Income, Khoroch, Meal counts, or Bajar expenses",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
-        item {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                EntryTab.entries.forEachIndexed { idx, tab ->
-                    SegmentedButton(
-                        selected = activeTab == tab,
-                        onClick = { activeTab = tab },
-                        shape = SegmentedButtonDefaults.itemShape(idx, EntryTab.entries.size),
-                        modifier = Modifier.testTag("entry_tab_${tab.name.lowercase()}")
-                    ) {
-                        Text(tab.label, maxLines = 1)
-                    }
-                }
-            }
-        }
+        EntryTabBar(
+            activeTabState = activeTabState,
+            onSelectTab = { activeTabState.value = it }
+        )
 
-        when (activeTab) {
-            EntryTab.INCOME_EXPENSE -> {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+        ActiveEntryTabLayout(
+            activeTabState = activeTabState,
+            incomeExpenseContent = {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -304,19 +299,16 @@ fun EntryScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Save ${txType.label}")
                             }
-                        }
                     }
                 }
-            }
-
-            EntryTab.MEAL -> {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+            },
+            mealContent = {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -410,19 +402,16 @@ fun EntryScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Save Meal Hishab")
                             }
-                        }
                     }
                 }
-            }
-
-            EntryTab.BAJAR -> {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+            },
+            bajarContent = {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -531,11 +520,10 @@ fun EntryScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Save Bajar Khoroch")
                             }
-                        }
                     }
                 }
             }
-        }
+        )
     }
 
     if (showAddBankDialog) {
@@ -589,6 +577,48 @@ fun MealStepperRow(
                     Icon(Icons.Rounded.Add, contentDescription = "Increase $label")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EntryTabBar(
+    activeTabState: State<EntryTab>,
+    onSelectTab: (EntryTab) -> Unit,
+) {
+    val activeTab = activeTabState.value
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        EntryTab.entries.forEachIndexed { idx, tab ->
+            SegmentedButton(
+                selected = activeTab == tab,
+                onClick = { onSelectTab(tab) },
+                shape = SegmentedButtonDefaults.itemShape(idx, EntryTab.entries.size),
+                modifier = Modifier.testTag("entry_tab_${tab.name.lowercase()}")
+            ) {
+                Text(tab.label, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveEntryTabLayout(
+    activeTabState: State<EntryTab>,
+    incomeExpenseContent: @Composable () -> Unit,
+    mealContent: @Composable () -> Unit,
+    bajarContent: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            incomeExpenseContent()
+            mealContent()
+            bajarContent()
+        }
+    ) { measurables, constraints ->
+        val idx = activeTabState.value.ordinal.coerceIn(0, measurables.lastIndex)
+        val placeable = measurables[idx].measure(constraints)
+        layout(placeable.width, placeable.height) {
+            placeable.place(0, 0)
         }
     }
 }
