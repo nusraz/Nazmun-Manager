@@ -1,19 +1,24 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,8 +46,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -53,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -63,11 +71,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
@@ -90,10 +99,11 @@ import com.example.ui.components.FastCardMetrics
 import com.example.ui.components.FastText
 import com.example.ui.components.IncomeColorFilter
 import com.example.ui.components.InstantChoiceChip
+import com.example.ui.components.InstantPressIndication
 import com.example.ui.components.InstantSegmentedBar
 import com.example.ui.components.MealColorFilter
 import com.example.ui.components.drawCenteredPainter
-import com.example.ui.components.drawLeftBadgeWithPainter
+import com.example.ui.components.fastCardSurface
 import com.example.ui.components.rememberFastCardMetrics
 import com.example.ui.components.rememberSilkyFlingBehavior
 import com.example.ui.components.rememberSmoothScrollConnection
@@ -205,12 +215,13 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
     )
     bundle.bankSummaries.forEach { bs ->
         val balStr = DateUtils.formatMoney(bs.currentBalance)
+        val typeLabel = BankAccountType.fromRaw(bs.bank.accountType).label
         list.add(
             IndexedModifiableRow(
                 row = ModifiableRow.BankRow(
                     summary = bs,
                     displayTitle = bs.bank.name,
-                    displaySubtitle = "${bs.bank.accountType} • Balance: $balStr",
+                    displaySubtitle = "$typeLabel • Opening: ${DateUtils.formatMoney(bs.bank.openingBalance)}",
                     displayAmount = balStr,
                     deleteLabel = "Bank ${bs.bank.name}"
                 ),
@@ -234,8 +245,9 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             append(dateLower(tx.dateEpochDay))
         }
         val money = DateUtils.formatMoney(tx.amount)
-        val shortDate = DateUtils.epochDayToShortDate(tx.dateEpochDay)
-        val sub = "$shortDate • ${tx.bankName}"
+        val displayDate = DateUtils.epochDayToDisplayDate(tx.dateEpochDay)
+        val bankLabel = tx.bankName.ifBlank { LedgerConstants.NO_BANK_LABEL }
+        val sub = "$displayDate • $bankLabel"
         val noteText = tx.note?.trim()?.takeIf { it.isNotEmpty() }
         list.add(
             IndexedModifiableRow(
@@ -261,18 +273,18 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             append(dateLower(m.dateEpochDay))
         }
         val totalStr = DateUtils.formatMealCount(m.totalMeals)
-        val shortDate = DateUtils.epochDayToShortDate(m.dateEpochDay)
-        val sub = "$shortDate • B:${DateUtils.formatMealCount(m.breakfastCount)} L:${DateUtils.formatMealCount(m.lunchCount)} D:${DateUtils.formatMealCount(m.dinnerCount)}"
+        val displayDate = DateUtils.epochDayToDisplayDate(m.dateEpochDay)
+        val sub = "$displayDate • Breakfast: ${DateUtils.formatMealCount(m.breakfastCount)} • Lunch: ${DateUtils.formatMealCount(m.lunchCount)} • Dinner: ${DateUtils.formatMealCount(m.dinnerCount)}"
         val noteText = m.note?.trim()?.takeIf { it.isNotEmpty() }
         list.add(
             IndexedModifiableRow(
                 row = ModifiableRow.MealRow(
                     meal = m,
-                    displayTitle = "Meal ($totalStr)",
+                    displayTitle = "Meal Hishab",
                     displaySubtitle = sub,
                     displayNote = noteText,
-                    displayAmount = "${totalStr}x",
-                    deleteLabel = "Meal on ${DateUtils.epochDayToDisplayDate(m.dateEpochDay)}"
+                    displayAmount = "${totalStr} meals",
+                    deleteLabel = "Meal on $displayDate"
                 ),
                 filterCategory = ModifyFilter.MEAL,
                 searchText = text
@@ -292,13 +304,15 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             append(dateLower(b.dateEpochDay))
         }
         val money = DateUtils.formatMoney(b.amount)
+        val displayDate = DateUtils.epochDayToDisplayDate(b.dateEpochDay)
+        val bankLabel = b.bankName.ifBlank { LedgerConstants.NO_BANK_LABEL }
         val noteText = b.quantityNote?.trim()?.takeIf { it.isNotEmpty() }
         list.add(
             IndexedModifiableRow(
                 row = ModifiableRow.BajarRow(
                     bajar = b,
                     displayTitle = b.itemTitle,
-                    displaySubtitle = "${DateUtils.epochDayToShortDate(b.dateEpochDay)} • ${b.bankName}",
+                    displaySubtitle = "$displayDate • $bankLabel",
                     displayNote = noteText,
                     displayAmount = "-$money",
                     deleteLabel = "${b.itemTitle} ($money)"
@@ -416,7 +430,10 @@ fun ModifyScreen(
                 FastText(
                     text = "Modify Entries",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = titleColor
+                    color = titleColor,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
                 FastText(
                     text = "${rows.size} items",
@@ -457,7 +474,7 @@ fun ModifyScreen(
         LazyColumn(
             state = listState,
             flingBehavior = silkyFling,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .weight(1f)
@@ -563,6 +580,15 @@ fun ModifyScreen(
         val label = target.deleteLabel
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = true
+            ),
+            modifier = Modifier
+                .padding(16.dp)
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
             title = { Text("Delete Entry?") },
             text = { Text("Are you sure you want to delete \"$label\"? Bank balances and reports will recalculate automatically.") },
             confirmButton = {
@@ -675,108 +701,159 @@ private fun ModifiableItemCard(
     onEdit: (ModifiableRow) -> Unit,
     onDelete: (ModifiableRow) -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .drawBehind {
-                drawRoundRect(color = surfaceColor, cornerRadius = metrics.corner16)
-                drawRoundRect(color = borderColor, cornerRadius = metrics.corner16, style = metrics.stroke1)
-                drawLeftBadgeWithPainter(
-                    badgeLeftPx = metrics.badgeLeft14Px,
-                    badgeSize = metrics.badgeSize42,
-                    badgeCorner = metrics.corner12,
-                    badgeBg = badgeBg,
-                    painter = iconPainter,
-                    iconSize = metrics.iconSize24,
-                    iconFilter = iconColorFilter
-                )
-            }
-            .padding(start = 68.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .fastCardSurface(surfaceColor, borderColor, metrics.corner16, metrics.stroke1)
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FastText(
-                    text = row.displayTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.size(6.dp))
-                AutoFitAmountText(
-                    text = row.displayAmount,
-                    style = MonoTitleSmallBold,
-                    color = tint,
-                    minFontSize = 9.5.sp,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.widthIn(max = 122.dp)
-                )
-            }
-            FastText(
-                text = row.displaySubtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = mutedColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            Spacer(
+                modifier = Modifier
+                    .size(42.dp)
+                    .drawBehind {
+                        drawRoundRect(color = badgeBg, cornerRadius = metrics.corner12)
+                        drawCenteredPainter(
+                            painter = iconPainter,
+                            targetSize = metrics.iconSize24,
+                            colorFilter = iconColorFilter
+                        )
+                    }
             )
-            row.displayNote?.let { noteText ->
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    FastText(
+                        text = row.displayTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = titleColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    )
+                    AutoFitAmountText(
+                        text = row.displayAmount,
+                        style = MonoTitleSmallBold,
+                        color = tint,
+                        minFontSize = 10.sp,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(max = 128.dp)
+                    )
+                }
                 FastText(
-                    text = "Note: $noteText",
+                    text = row.displaySubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = titleColor.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = mutedColor
                 )
             }
         }
-        Spacer(
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(
-                    interactionSource = null,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = { onEdit(row) }
+
+        row.displayNote?.let { noteText ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FastText(
+                    text = "Note: $noteText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = titleColor.copy(alpha = 0.9f),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
-                .drawBehind {
-                    drawCenteredPainter(
-                        painter = editPainter,
-                        targetSize = metrics.iconSize24,
-                        colorFilter = editColorFilter
-                    )
-                }
-                .semantics { contentDescription = "Edit entry" }
-                .testTag("edit_${row.uniqueKey}")
-        )
-        Spacer(
+            }
+        }
+
+        Box(
             modifier = Modifier
-                .size(48.dp)
-                .clickable(
-                    interactionSource = null,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = { onDelete(row) }
-                )
-                .drawBehind {
-                    drawCenteredPainter(
-                        painter = deletePainter,
-                        targetSize = metrics.iconSize24,
-                        colorFilter = deleteColorFilter
-                    )
-                }
-                .semantics { contentDescription = "Delete entry" }
-                .testTag("delete_${row.uniqueKey}")
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(borderColor.copy(alpha = 0.45f))
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        interactionSource = null,
+                        indication = InstantPressIndication,
+                        role = Role.Button,
+                        onClick = { onEdit(row) }
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .semantics { contentDescription = "Edit entry" }
+                    .testTag("edit_${row.uniqueKey}")
+            ) {
+                Spacer(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .drawBehind {
+                            drawCenteredPainter(
+                                painter = editPainter,
+                                targetSize = metrics.iconSize20,
+                                colorFilter = editColorFilter
+                            )
+                        }
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                FastText(
+                    text = "Edit",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        interactionSource = null,
+                        indication = InstantPressIndication,
+                        role = Role.Button,
+                        onClick = { onDelete(row) }
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .semantics { contentDescription = "Delete entry" }
+                    .testTag("delete_${row.uniqueKey}")
+            ) {
+                Spacer(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .drawBehind {
+                            drawCenteredPainter(
+                                painter = deletePainter,
+                                targetSize = metrics.iconSize20,
+                                colorFilter = deleteColorFilter
+                            )
+                        }
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                FastText(
+                    text = "Delete",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
     }
 }
 
@@ -810,6 +887,15 @@ private fun EditTransactionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        ),
+        modifier = Modifier
+            .padding(16.dp)
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         title = { Text("Edit Entry") },
         text = {
             Column(
@@ -834,7 +920,7 @@ private fun EditTransactionDialog(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("Note") },
-                    singleLine = true,
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -918,6 +1004,15 @@ private fun EditMealDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        ),
+        modifier = Modifier
+            .padding(16.dp)
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         title = { Text("Edit Meal Hishab") },
         text = {
             Column(
@@ -932,7 +1027,7 @@ private fun EditMealDialog(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("Note") },
-                    singleLine = true,
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (err != null) {
@@ -976,6 +1071,15 @@ private fun EditBajarDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        ),
+        modifier = Modifier
+            .padding(16.dp)
+            .widthIn(max = 520.dp)
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         title = { Text("Edit Bajar Expenses") },
         text = {
             Column(
@@ -1001,7 +1105,7 @@ private fun EditBajarDialog(
                     value = qty,
                     onValueChange = { qty = it },
                     label = { Text("Quantity / Details") },
-                    singleLine = true,
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
                 DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })

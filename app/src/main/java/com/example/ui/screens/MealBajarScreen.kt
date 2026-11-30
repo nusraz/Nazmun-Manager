@@ -8,17 +8,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Restaurant
@@ -54,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.FastCardMetrics
@@ -206,7 +213,7 @@ fun MealBajarScreen(
     LazyColumn(
         state = listState,
         flingBehavior = silkyFling,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
@@ -225,9 +232,7 @@ fun MealBajarScreen(
                     FastText(
                         text = "Month-wise count, bajar cost & per-meal rate",
                         style = MaterialTheme.typography.bodySmall,
-                        color = mutedColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        color = mutedColor
                     )
                 }
                 Box(
@@ -399,32 +404,29 @@ fun MealBajarScreen(
                             FastText(
                                 text = meal.dateLabel,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = titleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = titleColor
                             )
                             FastText(
                                 text = meal.detailLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = mutedColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = mutedColor
                             )
                             if (meal.note != null) {
                                 FastText(
                                     text = "Note: ${meal.note}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MealTeal,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MealTeal
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        FastText(
+                        AutoFitAmountText(
                             text = meal.totalLabel,
                             style = MonoTitleSmallBold,
-                            color = MealTeal
+                            color = MealTeal,
+                            minFontSize = 9.5.sp,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(max = 112.dp)
                         )
                     }
                 }
@@ -471,32 +473,29 @@ fun MealBajarScreen(
                             FastText(
                                 text = bajar.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = titleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = titleColor
                             )
                             FastText(
                                 text = bajar.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = mutedColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = mutedColor
                             )
                             if (bajar.note != null) {
                                 FastText(
                                     text = "Note: ${bajar.note}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = BajarAmber,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = BajarAmber
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        FastText(
+                        AutoFitAmountText(
                             text = bajar.amountLabel,
                             style = MonoTitleSmallBold,
-                            color = BajarAmber
+                            color = BajarAmber,
+                            minFontSize = 9.5.sp,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(max = 118.dp)
                         )
                     }
                 }
@@ -507,6 +506,15 @@ fun MealBajarScreen(
     selectedMeal?.let { meal ->
         AlertDialog(
             onDismissRequest = { selectedMeal = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = true
+            ),
+            modifier = Modifier
+                .padding(16.dp)
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -520,7 +528,12 @@ fun MealBajarScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                     MealDetailLine("Date", meal.dateLabel)
                     HorizontalDivider()
                     Row(
@@ -582,6 +595,15 @@ fun MealBajarScreen(
     selectedBajar?.let { bajar ->
         AlertDialog(
             onDismissRequest = { selectedBajar = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = true
+            ),
+            modifier = Modifier
+                .padding(16.dp)
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -595,7 +617,12 @@ fun MealBajarScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                     MealDetailLine("Items", bajar.title)
                     MealDetailLine("Date", bajar.dateLabel)
                     MealDetailLine("Account", bajar.bankName)
@@ -653,18 +680,19 @@ private fun MealDetailLine(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp)
         )
-        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.titleSmall,
-            textAlign = TextAlign.End
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }

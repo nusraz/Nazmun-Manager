@@ -296,7 +296,7 @@ fun ReportsScreen(
         LazyColumn(
             state = listState,
             flingBehavior = silkyFling,
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -800,9 +800,7 @@ fun ReportsScreen(
                             FastText(
                                 text = bankRow.name,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = titleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = titleColor
                             )
                             FastText(bankRow.accountType, MaterialTheme.typography.bodySmall, mutedColor)
                         }
@@ -1059,9 +1057,9 @@ private fun ReportSectionHeader(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             color = titleColor,
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
         )
         Box(
             modifier = Modifier
@@ -1135,9 +1133,9 @@ private fun ReportMetricLine(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = labelColor,
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 10.dp)
         )
         AutoFitAmountText(
             text = value,

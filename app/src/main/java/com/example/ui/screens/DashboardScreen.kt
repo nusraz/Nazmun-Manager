@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -312,7 +313,7 @@ fun DashboardScreen(
             .fillMaxSize()
             .nestedScroll(smoothScroll)
             .verticalScroll(scrollState, flingBehavior = silkyFling)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp)
     ) {
         // Top Editorial Bar
         Row(
@@ -324,9 +325,7 @@ fun DashboardScreen(
                 Text(
                     text = if (!userName.isNullOrBlank()) "Hi, ${userName.substringBefore(" ")}" else "Nazmun Manager",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
                     text = "Your financial & meal command center",
@@ -423,9 +422,7 @@ fun DashboardScreen(
                         FastText(
                             text = "Total Balance Across ${bundle.banks.size} Bank(s)",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.85f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = Color.White.copy(alpha = 0.85f)
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         AutoFitAmountText(
@@ -826,9 +823,7 @@ private fun BankAccountCard(
         FastText(
             text = item.bank.name,
             style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = Color.White
         )
         AutoFitAmountText(
             text = item.formattedBalance,
@@ -865,8 +860,6 @@ private fun BreakdownProgressRow(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = labelColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = 8.dp)
@@ -948,7 +941,7 @@ private fun RecentItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .heightIn(min = 68.dp)
             .drawBehind {
                 drawRoundRect(color = surfaceColor, cornerRadius = metrics.corner16)
                 drawRoundRect(color = borderColor, cornerRadius = metrics.corner16, style = metrics.stroke1)
@@ -962,23 +955,22 @@ private fun RecentItemRow(
                     iconFilter = colorFilter
                 )
             }
-            .padding(start = 68.dp, end = 14.dp),
+            .padding(start = 68.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             FastText(
                 text = item.displayTitle,
                 style = MaterialTheme.typography.titleSmall,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = titleColor
             )
             FastText(
                 text = item.displaySubtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = mutedColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = mutedColor
             )
         }
         Spacer(modifier = Modifier.width(8.dp))

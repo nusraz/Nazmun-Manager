@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -55,8 +56,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.example.model.ReportCategoryFilter
@@ -143,9 +145,7 @@ fun PdfStatementActionsCard(
                 FastText(
                     text = summaryLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (isGenerating) {
@@ -198,9 +198,7 @@ fun PdfStatementActionsCard(
                     FastText(
                         text = selectedCategory.label,
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Icon(
@@ -226,7 +224,12 @@ fun PdfStatementActionsCard(
                             .padding(top = 4.dp)
                             .widthIn(min = 240.dp)
                     ) {
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp)
+                        ) {
                             ReportCategoryFilter.entries.forEach { option ->
                                 val isSelected = selectedCategory == option
                                 Row(
@@ -371,28 +374,15 @@ fun StatementLedgerRowCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
+            Box(
+                modifier = Modifier
+                    .fastBgRect(badgeBg, metrics.corner6)
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fastBgRect(badgeBg, metrics.corner6)
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                ) {
-                    FastText(
-                        text = row.kind.label,
-                        style = MonoLabelSmallNormal,
-                        color = badgeFg
-                    )
-                }
                 FastText(
-                    text = row.particulars,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = row.kind.label,
+                    style = MonoLabelSmallNormal,
+                    color = badgeFg
                 )
             }
 
@@ -401,18 +391,22 @@ fun StatementLedgerRowCard(
                 text = row.signedAmountLabel,
                 style = MonoTitleSmallBold,
                 color = badgeFg,
-                modifier = Modifier.widthIn(max = 128.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.End
+                modifier = Modifier.widthIn(max = 156.dp),
+                textAlign = TextAlign.End
             )
         }
+
+        FastText(
+            text = row.particulars,
+            style = MaterialTheme.typography.titleSmall,
+            color = titleColor
+        )
 
         if (row.details.isNotBlank()) {
             FastText(
                 text = row.details,
                 style = MaterialTheme.typography.bodySmall,
-                color = mutedColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = mutedColor
             )
         }
 
@@ -424,7 +418,10 @@ fun StatementLedgerRowCard(
             FastText(
                 text = row.dateAndBankLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = mutedColor
+                color = mutedColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
             FastText(
                 text = row.runningNetLabel,
@@ -454,7 +451,9 @@ fun StatementMealRowCard(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 10.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             FastText(
@@ -469,11 +468,9 @@ fun StatementMealRowCard(
             )
             if (meal.note != null) {
                 FastText(
-                    text = meal.note,
+                    text = "Note: ${meal.note}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MealTeal
                 )
             }
         }
@@ -482,10 +479,13 @@ fun StatementMealRowCard(
                 .fastBgRect(MealTealBg, metrics.corner8)
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
-            FastText(
+            AutoFitAmountText(
                 text = meal.totalLabel,
                 style = MonoLabelMediumBold,
-                color = MealTeal
+                color = MealTeal,
+                minFontSize = 9.5.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(max = 110.dp)
             )
         }
     }
@@ -561,7 +561,9 @@ fun DateRangeSelectorSection(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DateRange,
@@ -579,9 +581,7 @@ fun DateRangeSelectorSection(
                         Text(
                             text = "${DateUtils.epochDayToDisplayDate(startEpochDay)}  →  ${DateUtils.epochDayToDisplayDate(endEpochDay)}",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

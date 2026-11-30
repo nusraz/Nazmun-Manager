@@ -15,11 +15,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.SheetsSyncConfig
 import com.example.model.BankAccount
@@ -349,9 +354,7 @@ fun BankSelectorStrip(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = summary.bank.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.titleSmall
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             AutoFitAmountText(
@@ -396,6 +399,15 @@ fun AddEditBankDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        ),
+        modifier = Modifier
+            .padding(16.dp)
+            .widthIn(max = 500.dp)
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         title = {
             Text(
                 text = if (initialBank == null) "Create Bank / Wallet" else "Edit Bank / Wallet",
@@ -517,6 +529,15 @@ fun GoogleSheetsSyncDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        ),
+        modifier = Modifier
+            .padding(16.dp)
+            .widthIn(max = 500.dp)
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

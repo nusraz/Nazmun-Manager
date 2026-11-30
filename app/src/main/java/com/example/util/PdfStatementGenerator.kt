@@ -628,8 +628,22 @@ object PdfStatementGenerator {
             }
 
             statement.ledgerRows.forEachIndexed { idx, row ->
-                val hasDetail = row.details.isNotBlank()
-                val rowH = if (hasDetail) 30f else 20f
+                val tagLabel = "[${row.kind.label}] "
+                val tagWidth = tagPaint.measureText(tagLabel)
+                val firstLinePart = fitTextRaw(row.particulars, bodyBoldPaint, cols[1] - tagWidth - 8f)
+                val partLines = if (firstLinePart.length < row.particulars.length) {
+                    val rest = row.particulars.substring(firstLinePart.length).trimStart()
+                    listOf(firstLinePart) + wrapText(rest, bodyBoldPaint, cols[1] - 8f, maxLines = 2)
+                } else {
+                    listOf(row.particulars)
+                }
+                val detailLines = if (row.details.isNotBlank()) {
+                    wrapText(row.details, mutedPaint, cols[1] - 8f, maxLines = 3)
+                } else {
+                    emptyList()
+                }
+                val extraPartLines = (partLines.size - 1).coerceAtLeast(0)
+                val rowH = 20f + extraPartLines * 11f + detailLines.size * 10.5f
                 ensureSpace(rowH, onPageBreakHeader = drawHeader)
 
                 val c = canvas
@@ -648,28 +662,22 @@ object PdfStatementGenerator {
                     c.drawText(fitText(row.dateLabel, bodyPaint, cols[0] - 8f), colX + 4f, y + 13f, bodyPaint)
                     colX += cols[0]
 
-                    // Col 1: Tag + Particulars + optional detail line
-                    val tagLabel = "[${row.kind.label}] "
+                    // Col 1: Tag + Particulars + wrapped lines + detail lines
                     tagPaint.color = when (row.kind) {
                         StatementEntryKind.INCOME -> INCOME_GREEN
                         StatementEntryKind.EXPENSE -> EXPENSE_RED
                         StatementEntryKind.BAJAR -> BAJAR_AMBER
                     }
-                    val tagWidth = tagPaint.measureText(tagLabel)
                     c.drawText(tagLabel, colX + 4f, y + 13f, tagPaint)
-                    c.drawText(
-                        fitText(row.particulars, bodyBoldPaint, cols[1] - tagWidth - 8f),
-                        colX + 4f + tagWidth,
-                        y + 13f,
-                        bodyBoldPaint
-                    )
-                    if (hasDetail) {
-                        c.drawText(
-                            fitText(row.details, mutedPaint, cols[1] - 8f),
-                            colX + 4f,
-                            y + 24f,
-                            mutedPaint
-                        )
+                    c.drawText(partLines[0], colX + 4f + tagWidth, y + 13f, bodyBoldPaint)
+                    var textY = y + 24f
+                    for (lineIdx in 1 until partLines.size) {
+                        c.drawText(partLines[lineIdx], colX + 4f, textY, bodyBoldPaint)
+                        textY += 11f
+                    }
+                    detailLines.forEach { detailLine ->
+                        c.drawText(detailLine, colX + 4f, textY, mutedPaint)
+                        textY += 10.5f
                     }
                     colX += cols[1]
 
@@ -833,24 +841,46 @@ object PdfStatementGenerator {
             }
 
             statement.meals.forEachIndexed { idx, m ->
-                val rowH = 19f
+                val noteStr = m.note?.trim().orEmpty().ifBlank { "-" }
+                val noteLines = wrapText(noteStr, bodyPaint, cols[5] - 8f, maxLines = 3)
+                val rowH = 19f + (noteLines.size - 1).coerceAtLeast(0) * 11f
                 ensureSpace(rowH, onPageBreakHeader = drawHeader)
-                drawTableRow(
-                    cells = listOf(
+                val c = canvas
+                if (c != null) {
+                    if (idx % 2 == 1) {
+                        fillPaint.color = ZEBRA_BG
+                        c.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + rowH, fillPaint)
+                    }
+                    strokePaint.color = BORDER_LIGHT
+                    c.drawLine(MARGIN_X, y + rowH, PAGE_WIDTH - MARGIN_X, y + rowH, strokePaint)
+
+                    val rowCells = listOf(
                         DateUtils.epochDayToDisplayDate(m.dateEpochDay),
                         DateUtils.formatMealCount(m.breakfastCount),
                         DateUtils.formatMealCount(m.lunchCount),
                         DateUtils.formatMealCount(m.dinnerCount),
-                        DateUtils.formatMealCount(m.totalMeals),
-                        m.note?.trim().orEmpty().ifBlank { "-" }
-                    ),
-                    widths = cols,
-                    rowHeight = rowH,
-                    zebra = idx % 2 == 1,
-                    rightAlignedFrom = 1,
-                    rightAlignedUntil = 4,
-                    cellColors = mapOf(4 to BRAND_EMERALD_DARK)
-                )
+                        DateUtils.formatMealCount(m.totalMeals)
+                    )
+                    var colX = MARGIN_X
+                    rowCells.forEachIndexed { cellIdx, value ->
+                        val isRight = cellIdx in 1..4
+                        val p = if (isRight) monoPaint else bodyPaint
+                        p.color = if (cellIdx == 4) BRAND_EMERALD_DARK else INK_PRIMARY
+                        p.textAlign = if (isRight) Paint.Align.RIGHT else Paint.Align.LEFT
+                        val drawX = if (isRight) colX + cols[cellIdx] - 4f else colX + 4f
+                        c.drawText(fitText(value, p, cols[cellIdx] - 8f), drawX, y + 13f, p)
+                        colX += cols[cellIdx]
+                    }
+                    bodyPaint.color = INK_PRIMARY
+                    bodyPaint.textAlign = Paint.Align.LEFT
+                    monoPaint.textAlign = Paint.Align.LEFT
+                    var noteY = y + 13f
+                    noteLines.forEach { nLine ->
+                        c.drawText(nLine, colX + 4f, noteY, bodyPaint)
+                        noteY += 11f
+                    }
+                }
+                y += rowH
             }
 
             val totalB = statement.meals.sumOf { it.breakfastCount }
@@ -892,8 +922,22 @@ object PdfStatementGenerator {
             drawHeader()
 
             statement.loanRows.forEachIndexed { idx, row ->
-                val hasDetail = row.details.isNotBlank()
-                val rowH = if (hasDetail) 30f else 20f
+                val tagLabel = "[${row.kind.label}] "
+                val tagWidth = tagPaint.measureText(tagLabel)
+                val firstLinePart = fitTextRaw(row.particulars, bodyBoldPaint, cols[1] - tagWidth - 8f)
+                val partLines = if (firstLinePart.length < row.particulars.length) {
+                    val rest = row.particulars.substring(firstLinePart.length).trimStart()
+                    listOf(firstLinePart) + wrapText(rest, bodyBoldPaint, cols[1] - 8f, maxLines = 2)
+                } else {
+                    listOf(row.particulars)
+                }
+                val detailLines = if (row.details.isNotBlank()) {
+                    wrapText(row.details, mutedPaint, cols[1] - 8f, maxLines = 3)
+                } else {
+                    emptyList()
+                }
+                val extraPartLines = (partLines.size - 1).coerceAtLeast(0)
+                val rowH = 20f + extraPartLines * 11f + detailLines.size * 10.5f
                 ensureSpace(rowH, onPageBreakHeader = drawHeader)
 
                 val c = canvas
@@ -911,23 +955,17 @@ object PdfStatementGenerator {
                     c.drawText(fitText(row.dateLabel, bodyPaint, cols[0] - 8f), colX + 4f, y + 13f, bodyPaint)
                     colX += cols[0]
 
-                    val tagLabel = "[${row.kind.label}] "
                     tagPaint.color = if (row.kind == StatementEntryKind.INCOME) INCOME_GREEN else EXPENSE_RED
-                    val tagWidth = tagPaint.measureText(tagLabel)
                     c.drawText(tagLabel, colX + 4f, y + 13f, tagPaint)
-                    c.drawText(
-                        fitText(row.particulars, bodyBoldPaint, cols[1] - tagWidth - 8f),
-                        colX + 4f + tagWidth,
-                        y + 13f,
-                        bodyBoldPaint
-                    )
-                    if (hasDetail) {
-                        c.drawText(
-                            fitText(row.details, mutedPaint, cols[1] - 8f),
-                            colX + 4f,
-                            y + 24f,
-                            mutedPaint
-                        )
+                    c.drawText(partLines[0], colX + 4f + tagWidth, y + 13f, bodyBoldPaint)
+                    var textY = y + 24f
+                    for (lineIdx in 1 until partLines.size) {
+                        c.drawText(partLines[lineIdx], colX + 4f, textY, bodyBoldPaint)
+                        textY += 11f
+                    }
+                    detailLines.forEach { detailLine ->
+                        c.drawText(detailLine, colX + 4f, textY, mutedPaint)
+                        textY += 10.5f
                     }
                     colX += cols[1]
 
@@ -1099,6 +1137,38 @@ object PdfStatementGenerator {
             if (avail <= 0f) return ""
             val end = paint.breakText(text, true, avail, null)
             return if (end <= 0) "" else text.substring(0, end) + "..."
+        }
+
+        private fun fitTextRaw(text: String, paint: Paint, maxWidth: Float): String {
+            if (maxWidth <= 4f || text.isEmpty()) return ""
+            if (paint.measureText(text) <= maxWidth) return text
+            val end = paint.breakText(text, true, maxWidth, null)
+            if (end <= 0) return ""
+            val slice = text.substring(0, end)
+            val spaceIdx = slice.lastIndexOf(' ')
+            return if (spaceIdx > 0 && end < text.length) slice.substring(0, spaceIdx) else slice
+        }
+
+        private fun wrapText(text: String, paint: Paint, maxWidth: Float, maxLines: Int = 3): List<String> {
+            val cleaned = text.trim()
+            if (cleaned.isEmpty() || maxWidth <= 4f) return emptyList()
+            val lines = ArrayList<String>(maxLines)
+            var remaining = cleaned
+            while (remaining.isNotEmpty() && lines.size < maxLines - 1) {
+                if (paint.measureText(remaining) <= maxWidth) {
+                    lines.add(remaining)
+                    remaining = ""
+                    break
+                }
+                val piece = fitTextRaw(remaining, paint, maxWidth).trimEnd()
+                if (piece.isEmpty()) break
+                lines.add(piece)
+                remaining = remaining.substring(piece.length).trimStart()
+            }
+            if (remaining.isNotEmpty()) {
+                lines.add(fitText(remaining, paint, maxWidth))
+            }
+            return lines
         }
     }
 }

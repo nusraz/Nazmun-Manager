@@ -4,19 +4,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -42,8 +45,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.theme.BajarAmber
@@ -103,20 +107,19 @@ fun OutflowCategoryCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 FastText(
                     text = item.category,
                     style = MaterialTheme.typography.titleSmall,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = titleColor
                 )
                 FastText(
                     text = item.summarySubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = mutedColor
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
@@ -126,7 +129,7 @@ fun OutflowCategoryCard(
                     style = MonoTitleSmallBold,
                     color = accent,
                     modifier = Modifier.widthIn(max = 128.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End
+                    textAlign = TextAlign.End
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Spacer(
@@ -173,13 +176,14 @@ fun CategoryDetailsBottomSheet(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = true
         )
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.42f))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .clickable(
                     interactionSource = null,
                     indication = null,
@@ -187,6 +191,7 @@ fun CategoryDetailsBottomSheet(
                 ),
             contentAlignment = Alignment.BottomCenter
         ) {
+            val maxSheetHeight = (maxHeight * 0.86f).coerceAtLeast(260.dp)
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = sheetShape,
@@ -195,6 +200,7 @@ fun CategoryDetailsBottomSheet(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
                     .clip(sheetShape)
                     .clickable(
                         interactionSource = null,
@@ -205,7 +211,6 @@ fun CategoryDetailsBottomSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp)
                 ) {
                     Box(
@@ -300,11 +305,11 @@ fun CategoryDetailsBottomSheet(
                     LazyColumn(
                         state = sheetListState,
                         flingBehavior = silkyFling,
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 460.dp)
+                            .weight(1f, fill = false)
                             .nestedScroll(smoothScroll)
                             .testTag("category_details_entry_list")
                     ) {
@@ -344,63 +349,58 @@ private fun CategoryDetailEntryRow(
     val titleColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .fastCardSurface(surfaceColor, borderColor, metrics.corner14, metrics.stroke1)
             .padding(12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Box(
+                modifier = Modifier
+                    .fastBgRect(bg, metrics.corner6)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .fastBgRect(bg, metrics.corner6)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    FastText(
-                        text = row.kind.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent
-                    )
-                }
                 FastText(
-                    text = row.particulars,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = row.kind.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent
                 )
             }
-            if (row.details.isNotBlank()) {
-                FastText(
-                    text = row.details,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = mutedColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            AutoFitAmountText(
+                text = if (isIncome) row.signedAmountLabel else row.debitLabel,
+                style = MonoTitleSmallBold,
+                color = accent,
+                minFontSize = 10.sp,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(max = 144.dp)
+            )
+        }
+
+        FastText(
+            text = row.particulars,
+            style = MaterialTheme.typography.titleSmall,
+            color = titleColor
+        )
+
+        if (row.details.isNotBlank()) {
             FastText(
-                text = row.dateAndBankLabel,
-                style = MaterialTheme.typography.labelSmall,
+                text = row.details,
+                style = MaterialTheme.typography.bodySmall,
                 color = mutedColor
             )
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
-
         FastText(
-            text = if (isIncome) row.signedAmountLabel else row.debitLabel,
-            style = MonoTitleSmallBold,
-            color = accent
+            text = row.dateAndBankLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = mutedColor
         )
     }
 }

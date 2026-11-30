@@ -308,7 +308,15 @@ fun AutoFitAmountText(
     textAlign: TextAlign = TextAlign.Start,
 ) {
     val textMeasurer = rememberTextMeasurer()
-    BoxWithConstraints(modifier = modifier) {
+    val contentAlignment = when (textAlign) {
+        TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
+        TextAlign.Center -> Alignment.Center
+        else -> Alignment.CenterStart
+    }
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = contentAlignment
+    ) {
         val maxWidthPx = constraints.maxWidth
         val resolvedStyle = remember(text, style, maxWidthPx, minFontSize, textAlign) {
             val baseSize = if (style.fontSize != TextUnit.Unspecified) style.fontSize.value else 16f
@@ -341,8 +349,7 @@ fun AutoFitAmountText(
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Clip,
-            color = ColorProducer { color },
-            modifier = if (textAlign != TextAlign.Start) Modifier.fillMaxWidth() else Modifier
+            color = ColorProducer { color }
         )
     }
 }
@@ -428,12 +435,13 @@ fun <T> InstantSegmentedBar(
                 contentAlignment = Alignment.Center,
                 modifier = taggedMod
             ) {
-                FastText(
+                AutoFitAmountText(
                     text = labelProvider(option),
                     style = if (isSelected) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle,
                     color = if (isSelected) selectedText else unselectedText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    minFontSize = 9.5.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -493,9 +501,7 @@ fun InstantChoiceChip(
             } else {
                 MaterialTheme.typography.labelLarge
             },
-            color = if (selected) selectedFg else unselectedFg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = if (selected) selectedFg else unselectedFg
         )
     }
 }
