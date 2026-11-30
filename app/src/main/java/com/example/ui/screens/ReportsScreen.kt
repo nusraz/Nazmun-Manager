@@ -229,11 +229,15 @@ fun ReportsScreen(
 
     var showAllStatementEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     var showAllMealEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
+    var showAllLoanEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     val visibleLedgerRows = remember(statement.ledgerRows, showAllStatementEntries) {
         if (showAllStatementEntries) statement.ledgerRows else statement.ledgerRows.take(3)
     }
     val visibleMeals = remember(statement.mealRows, showAllMealEntries) {
         if (showAllMealEntries) statement.mealRows else statement.mealRows.take(3)
+    }
+    val visibleLoanRows = remember(statement.loanRows, showAllLoanEntries) {
+        if (showAllLoanEntries) statement.loanRows else statement.loanRows.take(3)
     }
     val listState = rememberLazyListState()
     val smoothScroll = rememberSmoothScrollConnection(listState)
@@ -408,12 +412,13 @@ fun ReportsScreen(
                 )
             }
 
-            val includeEntries = categoryFilter != ReportCategoryFilter.MEALS
+            val includeEntries = categoryFilter != ReportCategoryFilter.MEALS && categoryFilter != ReportCategoryFilter.LOAN
             val includeCashflowComparison = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.ENTRIES
             val includeKhoroch = categoryFilter == ReportCategoryFilter.ALL ||
                 categoryFilter == ReportCategoryFilter.ENTRIES ||
                 categoryFilter == ReportCategoryFilter.KHOROCH
             val includeMeals = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.MEALS
+            val includeLoanStatement = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.LOAN
 
             // Visual Bar Chart Card (shown when full entries are included)
             if (includeCashflowComparison) {
@@ -468,6 +473,7 @@ fun ReportsScreen(
                             ReportCategoryFilter.ENTRIES -> "Entries Summary"
                             ReportCategoryFilter.INCOME -> "Income Summary"
                             ReportCategoryFilter.KHOROCH -> "Khoroch Summary"
+                            ReportCategoryFilter.LOAN -> "Loan Summary"
                             ReportCategoryFilter.MEALS -> "Meal Summary"
                         },
                         style = MaterialTheme.typography.titleMedium,
@@ -506,6 +512,17 @@ fun ReportsScreen(
                                 "Total Khoroch (Outflow)",
                                 DateUtils.formatMoney(statement.totalOutflow),
                                 ExpenseCoral,
+                                mutedColor
+                            )
+                        }
+                        ReportCategoryFilter.LOAN -> {
+                            ReportMetricLine("Loan Income", statement.formattedIncome, IncomeGreen, mutedColor)
+                            ReportMetricLine("Loan Khoroch", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            ReportMetricLine(
+                                "Net Loan Balance",
+                                statement.formattedNetCashflow,
+                                if (statement.netCashflow >= 0) IncomeGreen else ExpenseCoral,
                                 mutedColor
                             )
                         }
@@ -696,8 +713,75 @@ fun ReportsScreen(
                 }
             }
 
+            // Loan Statement Section (below Meal Statement)
+            if (includeLoanStatement) {
+                item(key = "loan_header", contentType = "section_header") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FastText("Loan Statement", MaterialTheme.typography.titleLarge, titleColor)
+                        FastText(
+                            text = "${statement.loanRows.size} items",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = mutedColor
+                        )
+                    }
+                }
+                if (statement.loanRows.isEmpty()) {
+                    item(key = "empty_loan", contentType = "empty") {
+                        EmptyStatementCard(periodTitle = periodTitle)
+                    }
+                } else {
+                    items(
+                        items = visibleLoanRows,
+                        key = { "loan_${it.id}" },
+                        contentType = { "loan_row" }
+                    ) { row ->
+                        StatementLedgerRowCard(row = row, metrics = cardMetrics)
+                    }
+                    if (statement.loanRows.size > 3) {
+                        item(key = "loan_toggle", contentType = "toggle_button") {
+                            val remainingLoans = statement.loanRows.size - 3
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
+                                    .clickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        role = Role.Button,
+                                        onClick = { showAllLoanEntries = !showAllLoanEntries }
+                                    )
+                                    .testTag(
+                                        if (showAllLoanEntries) "loan_statement_show_less_button"
+                                        else "loan_statement_view_more_button"
+                                    )
+                            ) {
+                                Icon(
+                                    imageVector = if (showAllLoanEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = primaryColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                FastText(
+                                    text = if (showAllLoanEntries) "Show Less" else "View More ($remainingLoans more)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = primaryColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Live Bank Balances Snapshot
-            if (includeEntries && statement.bankRows.isNotEmpty()) {
+            if (categoryFilter != ReportCategoryFilter.MEALS && statement.bankRows.isNotEmpty()) {
                 item(key = "banks_header", contentType = "section_header") {
                     FastText("Current Bank Balances", MaterialTheme.typography.titleLarge, titleColor)
                 }

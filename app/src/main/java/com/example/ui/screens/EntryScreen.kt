@@ -71,7 +71,7 @@ import com.example.viewmodel.LedgerDataBundle
 
 import com.example.data.CategoryDefaults
 import com.example.ui.components.AddCategoryDialog
-import com.example.ui.components.CategoryMultiSelectSection
+import com.example.ui.components.CategorySelectorSection
 
 enum class EntryTab(val label: String) {
     INCOME_EXPENSE("Income / Khoroch"),
@@ -86,9 +86,8 @@ fun EntryScreen(
     isBusy: Boolean,
     initialTab: EntryTab = EntryTab.INCOME_EXPENSE,
     entryTabNonce: Int = 0,
-    customIncomeCategories: Set<String> = emptySet(),
-    customExpenseCategories: Set<String> = emptySet(),
-    onAddCustomCategory: (TransactionType, String, (String) -> Unit) -> Unit = { _, _, _ -> },
+    customCategories: Set<String> = emptySet(),
+    onAddCustomCategory: (String, (String) -> Unit) -> Unit = { _, _ -> },
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
     onSaveTransaction: (TransactionType, Double, String, BankAccount, String?, Long, () -> Unit) -> Unit,
     onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
@@ -113,9 +112,9 @@ fun EntryScreen(
     // Income / Expense states
     var txType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var txAmount by remember { mutableStateOf("") }
-    var selectedCategories by remember(txType) {
+    var txCategory by remember(txType) {
         mutableStateOf(
-            if (txType == TransactionType.INCOME) setOf("Salary") else setOf("Transport")
+            if (txType == TransactionType.INCOME) "Salary" else "Transport"
         )
     }
     var txNote by remember { mutableStateOf("") }
@@ -181,7 +180,7 @@ fun EntryScreen(
                                 labelProvider = { if (it == TransactionType.INCOME) "Income (+)" else "Khoroch (-)" },
                                 onSelect = { type ->
                                     txType = type
-                                    selectedCategories = if (type == TransactionType.INCOME) setOf("Salary") else setOf("Transport")
+                                    txCategory = if (type == TransactionType.INCOME) "Salary" else "Transport"
                                 },
                                 testTagProvider = { "tx_type_${it.name.lowercase()}" }
                             )
@@ -196,6 +195,17 @@ fun EntryScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("tx_amount_input")
+                            )
+
+                            OutlinedTextField(
+                                value = txNote,
+                                onValueChange = { txNote = it },
+                                label = { Text("Note (Optional)") },
+                                placeholder = { Text("Details about this entry...") },
+                                maxLines = 2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("tx_note_input")
                             )
 
                             DatePickerField(
@@ -249,27 +259,19 @@ fun EntryScreen(
                                 }
                             }
 
-                            val availableCategories = remember(txType, customIncomeCategories, customExpenseCategories, bundle.transactions) {
-                                val base = if (txType == TransactionType.INCOME) CategoryDefaults.DEFAULT_INCOME_CATEGORIES else CategoryDefaults.DEFAULT_EXPENSE_CATEGORIES
-                                val custom = if (txType == TransactionType.INCOME) customIncomeCategories else customExpenseCategories
+                            val availableCategories = remember(customCategories, bundle.transactions) {
                                 val used = bundle.transactions
-                                    .filter { it.type == txType.name }
                                     .flatMap { it.category.split(",") }
                                     .map { it.trim() }
                                     .filter { it.isNotEmpty() }
-                                (base + custom + used).distinct()
+                                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used).distinct()
                             }
 
-                            CategoryMultiSelectSection(
-                                txType = txType,
+                            CategorySelectorSection(
                                 availableCategories = availableCategories,
-                                selectedCategories = selectedCategories,
-                                onToggleCategory = { cat ->
-                                    selectedCategories = if (selectedCategories.contains(cat)) {
-                                        if (selectedCategories.size > 1) selectedCategories - cat else selectedCategories
-                                    } else {
-                                        selectedCategories + cat
-                                    }
+                                selectedCategory = txCategory,
+                                onSelectCategory = { cat ->
+                                    txCategory = cat
                                     txError = null
                                 },
                                 onAddNewCategory = { showAddCategoryDialog = true }
@@ -277,27 +279,15 @@ fun EntryScreen(
 
                             if (showAddCategoryDialog) {
                                 AddCategoryDialog(
-                                    type = txType,
                                     onDismiss = { showAddCategoryDialog = false },
                                     onConfirm = { name ->
-                                        onAddCustomCategory(txType, name) { added ->
-                                            selectedCategories = selectedCategories + added
+                                        onAddCustomCategory(name) { added ->
+                                            txCategory = added
                                             showAddCategoryDialog = false
                                         }
                                     }
                                 )
                             }
-
-                            OutlinedTextField(
-                                value = txNote,
-                                onValueChange = { txNote = it },
-                                label = { Text("Note (Optional)") },
-                                placeholder = { Text("Details about this entry...") },
-                                maxLines = 2,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("tx_note_input")
-                            )
 
                             if (txError != null) {
                                 Text(txError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -310,19 +300,19 @@ fun EntryScreen(
                                     when {
                                         amt == null || !amt.isFinite() || amt <= 0.0 -> txError = "Enter a valid amount greater than 0."
                                         amt > 1_000_000_000.0 -> txError = "Amount cannot exceed 1,000,000,000."
-                                        selectedCategories.isEmpty() -> txError = "Please select at least one category."
+                                        txCategory.trim().isEmpty() -> txError = "Please select a category."
                                         bank == null -> txError = "Please add and select a bank/wallet first."
                                         else -> onSaveTransaction(
                                             txType,
                                             amt,
-                                            selectedCategories.joinToString(", ").take(50),
+                                            txCategory.trim().take(50),
                                             bank,
                                             txNote,
                                             txEpochDay
                                         ) {
                                             txAmount = ""
                                             txNote = ""
-                                            selectedCategories = if (txType == TransactionType.INCOME) setOf("Salary") else setOf("Transport")
+                                            txCategory = if (txType == TransactionType.INCOME) "Salary" else "Transport"
                                         }
                                     }
                                 },

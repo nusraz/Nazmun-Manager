@@ -74,7 +74,7 @@ import com.example.model.TransactionType
 import com.example.model.epochMillisFast
 import com.example.data.CategoryDefaults
 import com.example.ui.components.AddCategoryDialog
-import com.example.ui.components.CategoryMultiSelectSection
+import com.example.ui.components.CategorySelectorSection
 import com.example.ui.components.AddEditBankDialog
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.BankSelectorStrip
@@ -318,9 +318,8 @@ private fun filterIndexedRows(
 @Composable
 fun ModifyScreen(
     bundle: LedgerDataBundle,
-    customIncomeCategories: Set<String> = emptySet(),
-    customExpenseCategories: Set<String> = emptySet(),
-    onAddCustomCategory: (TransactionType, String, (String) -> Unit) -> Unit = { _, _, _ -> },
+    customCategories: Set<String> = emptySet(),
+    onAddCustomCategory: (String, (String) -> Unit) -> Unit = { _, _ -> },
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
     onUpdateBank: (String, String, BankAccountType, Double, String) -> Unit,
     onDeleteBank: (String) -> Unit,
@@ -579,8 +578,7 @@ fun ModifyScreen(
         EditTransactionDialog(
             tx = tx,
             bankSummaries = bundle.bankSummaries,
-            customIncomeCategories = customIncomeCategories,
-            customExpenseCategories = customExpenseCategories,
+            customCategories = customCategories,
             allTransactions = bundle.transactions,
             onAddCustomCategory = onAddCustomCategory,
             onDismiss = { editingTx = null },
@@ -754,19 +752,20 @@ private fun ModifiableItemCard(
 private fun EditTransactionDialog(
     tx: FinanceTransaction,
     bankSummaries: List<BankSummary>,
-    customIncomeCategories: Set<String>,
-    customExpenseCategories: Set<String>,
+    customCategories: Set<String>,
     allTransactions: List<FinanceTransaction>,
-    onAddCustomCategory: (TransactionType, String, (String) -> Unit) -> Unit,
+    onAddCustomCategory: (String, (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onAddNewBank: () -> Unit,
     onSave: (TransactionType, Double, String, BankAccount, String?, Long) -> Unit,
 ) {
     var type by remember { mutableStateOf(TransactionType.fromRaw(tx.type)) }
     var amountText by remember { mutableStateOf(tx.amount.toString()) }
-    var selectedCategories by remember(tx) {
+    var category by remember(tx) {
         mutableStateOf(
-            tx.category.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet().ifEmpty { setOf("Transport") }
+            tx.category.trim().ifEmpty {
+                if (TransactionType.fromRaw(tx.type) == TransactionType.INCOME) "Salary" else "Transport"
+            }
         )
     }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
@@ -797,28 +796,27 @@ private fun EditTransactionDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                val availableCategories = remember(type, customIncomeCategories, customExpenseCategories, allTransactions) {
-                    val base = if (type == TransactionType.INCOME) CategoryDefaults.DEFAULT_INCOME_CATEGORIES else CategoryDefaults.DEFAULT_EXPENSE_CATEGORIES
-                    val custom = if (type == TransactionType.INCOME) customIncomeCategories else customExpenseCategories
+                val availableCategories = remember(customCategories, allTransactions, category) {
                     val used = allTransactions
-                        .filter { it.type == type.name }
                         .flatMap { it.category.split(",") }
                         .map { it.trim() }
                         .filter { it.isNotEmpty() }
-                    (base + custom + used).distinct()
+                    (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + listOf(category.trim()).filter { it.isNotEmpty() }).distinct()
                 }
 
-                CategoryMultiSelectSection(
-                    txType = type,
+                CategorySelectorSection(
                     availableCategories = availableCategories,
-                    selectedCategories = selectedCategories,
-                    onToggleCategory = { cat ->
-                        selectedCategories = if (selectedCategories.contains(cat)) {
-                            if (selectedCategories.size > 1) selectedCategories - cat else selectedCategories
-                        } else {
-                            selectedCategories + cat
-                        }
+                    selectedCategory = category,
+                    onSelectCategory = { cat ->
+                        category = cat
                         err = null
                     },
                     onAddNewCategory = { showAddCategoryDialog = true }
@@ -826,11 +824,10 @@ private fun EditTransactionDialog(
 
                 if (showAddCategoryDialog) {
                     AddCategoryDialog(
-                        type = type,
                         onDismiss = { showAddCategoryDialog = false },
                         onConfirm = { name ->
-                            onAddCustomCategory(type, name) { added ->
-                                selectedCategories = selectedCategories + added
+                            onAddCustomCategory(name) { added ->
+                                category = added
                                 showAddCategoryDialog = false
                             }
                         }
@@ -843,13 +840,6 @@ private fun EditTransactionDialog(
                     selectedBankId = selectedBankId,
                     onSelectBank = { selectedBankId = it.id; err = null },
                     onAddNewBank = onAddNewBank
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
                 )
                 if (err != null) {
                     Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -865,9 +855,9 @@ private fun EditTransactionDialog(
                     when {
                         amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
-                        selectedCategories.isEmpty() -> err = "Please select at least one category."
+                        category.trim().isEmpty() -> err = "Please select a category."
                         bank == null -> err = "Select a bank/wallet."
-                        else -> onSave(type, amt, selectedCategories.joinToString(", ").take(50), bank, note, epochDay)
+                        else -> onSave(type, amt, category.trim().take(50), bank, note, epochDay)
                     }
                 }
             ) { Text("Update") }

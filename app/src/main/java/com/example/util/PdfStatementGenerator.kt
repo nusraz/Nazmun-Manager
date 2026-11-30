@@ -160,6 +160,9 @@ object PdfStatementGenerator {
                 if (statement.meals.isNotEmpty()) {
                     ctx.drawMealStatementSection(sectionIndex = nextSection++)
                 }
+                if (statement.loanRows.isNotEmpty()) {
+                    ctx.drawLoanStatementSection(sectionIndex = nextSection++)
+                }
             }
             ReportCategoryFilter.ENTRIES -> {
                 if (statement.bankSummaries.isNotEmpty()) {
@@ -600,6 +603,7 @@ object PdfStatementGenerator {
                     val emptyMsg = when (statement.categoryFilter) {
                         ReportCategoryFilter.INCOME -> "No income entries recorded for ${statement.periodTitle}."
                         ReportCategoryFilter.KHOROCH -> "No khoroch or bajar entries recorded for ${statement.periodTitle}."
+                        ReportCategoryFilter.LOAN -> "No loan entries recorded for ${statement.periodTitle}."
                         else -> "No income, expense, or bajar entries recorded for ${statement.periodTitle}."
                     }
                     c.drawText(
@@ -833,6 +837,116 @@ object PdfStatementGenerator {
                 highlightColor = BRAND_EMERALD_DARK
             )
             y += 12f
+        }
+
+        fun drawLoanStatementSection(sectionIndex: Int = 5) {
+            drawSectionHeading("$sectionIndex. LOAN STATEMENT LEDGER")
+            val cols = floatArrayOf(68f, 179f, 72f, 66f, 66f, CONTENT_WIDTH - 451f)
+            val drawHeader = {
+                drawTableHeader(
+                    columns = listOf("Date", "Particulars & Notes", "Account", "Debit (-)", "Credit (+)", "Period Net"),
+                    widths = cols,
+                    rightAlignedFrom = 3
+                )
+            }
+            ensureSpace(38f)
+            drawHeader()
+
+            statement.loanRows.forEachIndexed { idx, row ->
+                val hasDetail = row.details.isNotBlank()
+                val rowH = if (hasDetail) 30f else 20f
+                ensureSpace(rowH, onPageBreakHeader = drawHeader)
+
+                val c = canvas
+                if (c != null) {
+                    if (idx % 2 == 1) {
+                        fillPaint.color = ZEBRA_BG
+                        c.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + rowH, fillPaint)
+                    }
+                    strokePaint.color = BORDER_LIGHT
+                    c.drawLine(MARGIN_X, y + rowH, PAGE_WIDTH - MARGIN_X, y + rowH, strokePaint)
+
+                    var colX = MARGIN_X
+                    bodyPaint.color = INK_PRIMARY
+                    bodyPaint.textAlign = Paint.Align.LEFT
+                    c.drawText(fitText(row.dateLabel, bodyPaint, cols[0] - 8f), colX + 4f, y + 13f, bodyPaint)
+                    colX += cols[0]
+
+                    val tagLabel = "[${row.kind.label}] "
+                    tagPaint.color = if (row.kind == StatementEntryKind.INCOME) INCOME_GREEN else EXPENSE_RED
+                    val tagWidth = tagPaint.measureText(tagLabel)
+                    c.drawText(tagLabel, colX + 4f, y + 13f, tagPaint)
+                    c.drawText(
+                        fitText(row.particulars, bodyBoldPaint, cols[1] - tagWidth - 8f),
+                        colX + 4f + tagWidth,
+                        y + 13f,
+                        bodyBoldPaint
+                    )
+                    if (hasDetail) {
+                        c.drawText(
+                            fitText(row.details, mutedPaint, cols[1] - 8f),
+                            colX + 4f,
+                            y + 24f,
+                            mutedPaint
+                        )
+                    }
+                    colX += cols[1]
+
+                    c.drawText(fitText(row.bankName, bodyPaint, cols[2] - 8f), colX + 4f, y + 13f, bodyPaint)
+                    colX += cols[2]
+
+                    monoPaint.textAlign = Paint.Align.RIGHT
+                    monoPaint.color = if (row.debit > 0) EXPENSE_RED else INK_SECONDARY
+                    c.drawText(
+                        if (row.debit > 0) StatementBuilder.formatPdfAmount(row.debit) else "-",
+                        colX + cols[3] - 4f,
+                        y + 13f,
+                        monoPaint
+                    )
+                    colX += cols[3]
+
+                    monoPaint.color = if (row.credit > 0) INCOME_GREEN else INK_SECONDARY
+                    c.drawText(
+                        if (row.credit > 0) StatementBuilder.formatPdfAmount(row.credit) else "-",
+                        colX + cols[4] - 4f,
+                        y + 13f,
+                        monoPaint
+                    )
+                    colX += cols[4]
+
+                    monoBoldPaint.textAlign = Paint.Align.RIGHT
+                    monoBoldPaint.color = if (row.runningNet >= 0) BRAND_EMERALD_DARK else EXPENSE_RED
+                    c.drawText(
+                        StatementBuilder.formatPdfAmount(row.runningNet, showSign = true),
+                        colX + cols[5] - 4f,
+                        y + 13f,
+                        monoBoldPaint
+                    )
+                    monoPaint.textAlign = Paint.Align.LEFT
+                    monoBoldPaint.textAlign = Paint.Align.LEFT
+                }
+                y += rowH
+            }
+
+            val loanIn = statement.loanRows.filter { it.kind == StatementEntryKind.INCOME }.sumOf { it.credit }
+            val loanOut = statement.loanRows.filter { it.kind != StatementEntryKind.INCOME }.sumOf { it.debit }
+            val totalRowH = 22f
+            ensureSpace(totalRowH, onPageBreakHeader = drawHeader)
+            drawTotalsRow(
+                cells = listOf(
+                    "LOAN TOTAL",
+                    "${statement.loanRows.size} entries",
+                    "",
+                    StatementBuilder.formatPdfAmount(loanOut),
+                    StatementBuilder.formatPdfAmount(loanIn),
+                    StatementBuilder.formatPdfAmount(loanIn - loanOut, showSign = true)
+                ),
+                widths = cols,
+                rowHeight = totalRowH,
+                rightAlignedFrom = 3,
+                highlightColor = if (loanIn - loanOut >= 0) INCOME_GREEN else EXPENSE_RED
+            )
+            y += 14f
         }
 
         private fun drawSectionHeading(title: String) {

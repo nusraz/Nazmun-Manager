@@ -88,6 +88,7 @@ data class FinancialStatementData(
     val meals: List<MealLog>,
     val mealRows: List<StatementMealRow> = emptyList(),
     val bankRows: List<StatementBankRow> = emptyList(),
+    val loanRows: List<StatementLedgerRow> = emptyList(),
     val formattedIncome: String = DateUtils.formatMoney(totalIncome),
     val formattedGeneralExpense: String = DateUtils.formatMoney(totalGeneralExpense),
     val formattedBajarExpense: String = DateUtils.formatMoney(totalBajarExpense),
@@ -102,7 +103,8 @@ data class FinancialStatementData(
             ReportCategoryFilter.ALL -> ledgerRows.size + meals.size
             ReportCategoryFilter.ENTRIES,
             ReportCategoryFilter.INCOME,
-            ReportCategoryFilter.KHOROCH -> ledgerRows.size
+            ReportCategoryFilter.KHOROCH,
+            ReportCategoryFilter.LOAN -> ledgerRows.size
             ReportCategoryFilter.MEALS -> meals.size
         }
 }
@@ -274,6 +276,16 @@ object StatementBuilder {
             )
         }
 
+        val loanRowsChrono = chronologicalRows.filter { isLoanRow(it) }
+        var loanRunning = 0.0
+        val loanRows = loanRowsChrono.map { row ->
+            loanRunning += if (row.kind == StatementEntryKind.INCOME) row.credit else -row.debit
+            row.copy(
+                runningNet = loanRunning,
+                runningNetLabel = "Net: ${DateUtils.formatMoney(loanRunning, showSign = true)}"
+            )
+        }.asReversed()
+
         val base = FinancialStatementData(
             periodMode = periodMode,
             categoryFilter = ReportCategoryFilter.ALL,
@@ -293,6 +305,7 @@ object StatementBuilder {
             meals = sortedMeals,
             mealRows = mealRows,
             bankRows = bankRows,
+            loanRows = loanRows,
             formattedIncome = DateUtils.formatMoney(totalIncome),
             formattedGeneralExpense = DateUtils.formatMoney(totalGeneralExpense),
             formattedBajarExpense = DateUtils.formatMoney(totalBajarExpense),
@@ -374,7 +387,7 @@ object StatementBuilder {
             ReportCategoryFilter.LOAN -> {
                 val filteredChrono = base.ledgerRows
                     .asReversed()
-                    .filter { it.title.contains("loan", ignoreCase = true) || (it.category != null && it.category.contains("loan", ignoreCase = true)) }
+                    .filter { isLoanRow(it) }
                 var running = 0.0
                 val recomputedDesc = ArrayList<StatementLedgerRow>(filteredChrono.size)
                 filteredChrono.forEach { row ->
@@ -390,13 +403,41 @@ object StatementBuilder {
                 recomputedDesc.reverse()
                 val loanIncome = filteredChrono.filter { it.kind == StatementEntryKind.INCOME }.sumOf { it.credit }
                 val loanExpense = filteredChrono.filter { it.kind != StatementEntryKind.INCOME }.sumOf { it.debit }
+                val loanBreakdowns = if (loanExpense > 0.0) {
+                    recomputedDesc
+                        .filter { it.kind != StatementEntryKind.INCOME }
+                        .groupBy { it.particulars }
+                        .entries
+                        .map { (cat, rows) ->
+                            val catTotal = rows.sumOf { it.debit }
+                            val share = (catTotal / loanExpense) * 100.0
+                            val countStr = if (rows.size == 1) "1 entry" else "${rows.size} entries"
+                            val shareStr = "${DateUtils.formatGroupedNumber(share, 1)}%"
+                            CategoryBreakdownItem(
+                                category = cat,
+                                totalAmount = catTotal,
+                                entryCount = rows.size,
+                                sharePercent = share,
+                                entries = rows,
+                                formattedTotal = DateUtils.formatMoney(catTotal),
+                                summarySubtitle = "$countStr • $shareStr of outflow • Tap for details",
+                                progressFraction = (share / 100.0).toFloat().coerceIn(0f, 1f),
+                            )
+                        }
+                        .sortedByDescending { it.totalAmount }
+                } else {
+                    emptyList()
+                }
                 base.copy(
                     categoryFilter = ReportCategoryFilter.LOAN,
                     totalIncome = loanIncome,
                     totalGeneralExpense = loanExpense,
                     totalBajarExpense = 0.0,
                     netCashflow = loanIncome - loanExpense,
+                    categoryTotals = loanBreakdowns.map { it.category to it.totalAmount },
+                    categoryBreakdowns = loanBreakdowns,
                     ledgerRows = recomputedDesc,
+                    loanRows = recomputedDesc,
                     formattedIncome = DateUtils.formatMoney(loanIncome),
                     formattedGeneralExpense = DateUtils.formatMoney(loanExpense),
                     formattedBajarExpense = DateUtils.formatMoney(0.0),
@@ -404,6 +445,11 @@ object StatementBuilder {
                 )
             }
         }
+    }
+
+    private fun isLoanRow(row: StatementLedgerRow): Boolean {
+        return row.kind != StatementEntryKind.BAJAR &&
+            row.particulars.contains("loan", ignoreCase = true)
     }
 
     fun formatPdfAmount(amount: Double, showSign: Boolean = false): String {

@@ -262,6 +262,7 @@ fun PdfStatementActionsCard(
                                             ReportCategoryFilter.ENTRIES -> Icons.Rounded.ReceiptLong
                                             ReportCategoryFilter.INCOME -> Icons.Rounded.ArrowDownward
                                             ReportCategoryFilter.KHOROCH -> Icons.Rounded.ArrowUpward
+                                            ReportCategoryFilter.LOAN -> Icons.Rounded.AccountBalance
                                             ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
                                         },
                                         contentDescription = null,

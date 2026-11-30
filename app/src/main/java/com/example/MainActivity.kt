@@ -109,6 +109,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class NavDestination(
@@ -201,11 +202,10 @@ private fun HisabKhataMain(
     val rangeEndEpochDay by viewModel.rangeEndEpochDay.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val sheetsConfig by viewModel.sheetsConfig.collectAsStateWithLifecycle()
-    val customIncomeCategories by viewModel.customIncomeCategories.collectAsStateWithLifecycle()
-    val customExpenseCategories by viewModel.customExpenseCategories.collectAsStateWithLifecycle()
+    val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
     val onAddCustomCategory = remember(viewModel) {
-        { type: TransactionType, name: String, cb: (String) -> Unit ->
-            viewModel.addCustomCategory(type, name, cb)
+        { name: String, cb: (String) -> Unit ->
+            viewModel.addCustomCategory(name, cb)
         }
     }
 
@@ -434,15 +434,13 @@ private fun HisabKhataMain(
                                             val latchedBusy = rememberLatchedValue(isActive, isBusy)
                                             val latchedInitialTab = rememberLatchedValue(isActive, pendingEntryTab)
                                             val latchedNonce = rememberLatchedValue(isActive, entryTabNonce)
-                                            val latchedIncomeCats = rememberLatchedValue(isActive, customIncomeCategories)
-                                            val latchedExpenseCats = rememberLatchedValue(isActive, customExpenseCategories)
+                                            val latchedCategories = rememberLatchedValue(isActive, customCategories)
                                             EntryScreen(
                                                 bundle = latchedBundle,
                                                 isBusy = latchedBusy,
                                                 initialTab = latchedInitialTab,
                                                 entryTabNonce = latchedNonce,
-                                                customIncomeCategories = latchedIncomeCats,
-                                                customExpenseCategories = latchedExpenseCats,
+                                                customCategories = latchedCategories,
                                                 onAddCustomCategory = onAddCustomCategory,
                                                 onAddBank = onAddBank,
                                                 onSaveTransaction = onSaveTx,
@@ -466,12 +464,10 @@ private fun HisabKhataMain(
 
                                         "modify" -> {
                                             val latchedBundle = rememberLatchedValue(isActive, bundle)
-                                            val latchedIncomeCats = rememberLatchedValue(isActive, customIncomeCategories)
-                                            val latchedExpenseCats = rememberLatchedValue(isActive, customExpenseCategories)
+                                            val latchedCategories = rememberLatchedValue(isActive, customCategories)
                                             ModifyScreen(
                                                 bundle = latchedBundle,
-                                                customIncomeCategories = latchedIncomeCats,
-                                                customExpenseCategories = latchedExpenseCats,
+                                                customCategories = latchedCategories,
                                                 onAddCustomCategory = onAddCustomCategory,
                                                 onAddBank = onAddBank,
                                                 onUpdateBank = onUpdateBank,
@@ -570,9 +566,22 @@ private fun <T> rememberLatchedValue(isActive: Boolean, latest: T): T {
 @Composable
 private fun InstantSnackbarHost(hostState: SnackbarHostState) {
     val current = hostState.currentSnackbarData ?: return
+    LaunchedEffect(current) {
+        val timeoutMillis = when (current.visuals.duration) {
+            SnackbarDuration.Indefinite -> Long.MAX_VALUE
+            SnackbarDuration.Long -> 3200L
+            SnackbarDuration.Short -> 1800L
+        }
+        if (timeoutMillis < Long.MAX_VALUE) {
+            delay(timeoutMillis)
+            current.dismiss()
+        }
+    }
     Snackbar(
         snackbarData = current,
-        modifier = Modifier.padding(12.dp)
+        modifier = Modifier
+            .padding(12.dp)
+            .clickable { current.dismiss() }
     )
 }
 

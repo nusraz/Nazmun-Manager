@@ -6,25 +6,18 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.model.TransactionType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.categoryDataStore: DataStore<Preferences> by preferencesDataStore(name = "hisab_category_prefs")
 
 object CategoryDefaults {
-    val DEFAULT_INCOME_CATEGORIES: List<String> = listOf(
+    val DEFAULT_CATEGORIES: List<String> = listOf(
         "Salary",
         "Business",
         "Freelance",
         "Tuition",
         "Bonus",
-        "Loan",
-        "Gift",
-        "Other"
-    )
-
-    val DEFAULT_EXPENSE_CATEGORIES: List<String> = listOf(
         "Rent",
         "Transport",
         "Bills",
@@ -34,6 +27,7 @@ object CategoryDefaults {
         "Education",
         "Family",
         "Loan",
+        "Gift",
         "Other"
     )
 }
@@ -42,35 +36,35 @@ class CategoryRepository(context: Context) {
     private val appContext = context.applicationContext
 
     companion object {
+        private val KEY_CUSTOM_ALL = stringSetPreferencesKey("custom_all_categories")
         private val KEY_CUSTOM_INCOME = stringSetPreferencesKey("custom_income_categories")
         private val KEY_CUSTOM_EXPENSE = stringSetPreferencesKey("custom_expense_categories")
     }
 
-    val customIncomeCategoriesFlow: Flow<Set<String>> = appContext.categoryDataStore.data.map { prefs ->
-        prefs[KEY_CUSTOM_INCOME] ?: emptySet()
+    val customCategoriesFlow: Flow<Set<String>> = appContext.categoryDataStore.data.map { prefs ->
+        (prefs[KEY_CUSTOM_ALL] ?: emptySet()) +
+            (prefs[KEY_CUSTOM_INCOME] ?: emptySet()) +
+            (prefs[KEY_CUSTOM_EXPENSE] ?: emptySet())
     }
 
-    val customExpenseCategoriesFlow: Flow<Set<String>> = appContext.categoryDataStore.data.map { prefs ->
-        prefs[KEY_CUSTOM_EXPENSE] ?: emptySet()
-    }
-
-    suspend fun addCustomCategory(type: TransactionType, rawName: String): String? {
+    suspend fun addCustomCategory(rawName: String): String? {
         val trimmed = rawName.trim().replace(",", " ").trim()
         if (trimmed.isBlank()) return null
         val safeName = trimmed.take(24)
-        val key = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME else KEY_CUSTOM_EXPENSE
         appContext.categoryDataStore.edit { prefs ->
-            val current = prefs[key] ?: emptySet()
-            prefs[key] = current + safeName
+            val current = (prefs[KEY_CUSTOM_ALL] ?: emptySet()) +
+                (prefs[KEY_CUSTOM_INCOME] ?: emptySet()) +
+                (prefs[KEY_CUSTOM_EXPENSE] ?: emptySet())
+            prefs[KEY_CUSTOM_ALL] = current + safeName
         }
         return safeName
     }
 
-    suspend fun removeCustomCategory(type: TransactionType, category: String) {
-        val key = if (type == TransactionType.INCOME) KEY_CUSTOM_INCOME else KEY_CUSTOM_EXPENSE
+    suspend fun removeCustomCategory(category: String) {
         appContext.categoryDataStore.edit { prefs ->
-            val current = prefs[key] ?: emptySet()
-            prefs[key] = current - category
+            prefs[KEY_CUSTOM_ALL] = (prefs[KEY_CUSTOM_ALL] ?: emptySet()) - category
+            prefs[KEY_CUSTOM_INCOME] = (prefs[KEY_CUSTOM_INCOME] ?: emptySet()) - category
+            prefs[KEY_CUSTOM_EXPENSE] = (prefs[KEY_CUSTOM_EXPENSE] ?: emptySet()) - category
         }
     }
 }

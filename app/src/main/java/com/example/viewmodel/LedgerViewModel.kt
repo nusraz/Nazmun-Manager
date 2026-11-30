@@ -81,23 +81,16 @@ class LedgerViewModel(
     private val currentUserId: String,
 ) : ViewModel() {
 
-    val customIncomeCategories: StateFlow<Set<String>> = categoryRepo.customIncomeCategoriesFlow
+    val customCategories: StateFlow<Set<String>> = categoryRepo.customCategoriesFlow
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = emptySet()
         )
 
-    val customExpenseCategories: StateFlow<Set<String>> = categoryRepo.customExpenseCategoriesFlow
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = emptySet()
-        )
-
-    fun addCustomCategory(type: TransactionType, name: String, onAdded: (String) -> Unit = {}) {
+    fun addCustomCategory(name: String, onAdded: (String) -> Unit = {}) {
         viewModelScope.launch {
-            val added = categoryRepo.addCustomCategory(type, name)
+            val added = categoryRepo.addCustomCategory(name)
             if (added != null) {
                 onAdded(added)
                 _messages.tryEmit("Category '$added' added")

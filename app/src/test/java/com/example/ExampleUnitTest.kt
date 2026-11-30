@@ -370,6 +370,62 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun statementBuilder_filtersLoanEntriesAndCalculatesLoanStatement() {
+        val d1 = DateUtils.calendarToEpochDay(2026, 10, 1)
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t1",
+                type = TransactionType.INCOME.name,
+                amount = 5000.0,
+                category = "Loan",
+                bankName = "bKash",
+                dateEpochDay = d1
+            ),
+            FinanceTransaction(
+                id = "t2",
+                type = TransactionType.EXPENSE.name,
+                amount = 1500.0,
+                category = "Loan",
+                bankName = "Cash",
+                dateEpochDay = d1
+            ),
+            FinanceTransaction(
+                id = "t3",
+                type = TransactionType.EXPENSE.name,
+                amount = 400.0,
+                category = "Transport",
+                bankName = "Cash",
+                dateEpochDay = d1
+            )
+        )
+
+        val allStatement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            bankSummaries = emptyList(),
+            categoryFilter = com.example.model.ReportCategoryFilter.ALL
+        )
+        assertEquals(2, allStatement.loanRows.size)
+
+        val loanOnly = StatementBuilder.applyCategoryFilter(
+            allStatement,
+            com.example.model.ReportCategoryFilter.LOAN
+        )
+        assertEquals(2, loanOnly.totalEntryCount)
+        assertEquals(5000.0, loanOnly.totalIncome, 0.01)
+        assertEquals(1500.0, loanOnly.totalOutflow, 0.01)
+        assertEquals(3500.0, loanOnly.netCashflow, 0.01)
+        assertEquals(
+            "Nazmun_Manager_Statement_loan_month_November_2026.pdf",
+            StatementBuilder.suggestedPdfFileName(loanOnly)
+        )
+    }
+
+    @Test
     fun smoothScrollController_dampsDragDeltasAndCancelsJitter() {
         var offset = 100f
         val maxScroll = 1000f

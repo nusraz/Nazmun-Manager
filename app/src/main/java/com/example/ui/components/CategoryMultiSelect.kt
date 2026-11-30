@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,11 +7,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,7 +18,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,35 +31,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.model.TransactionType
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CategoryMultiSelectSection(
-    txType: TransactionType,
+fun CategorySelectorSection(
     availableCategories: List<String>,
-    selectedCategories: Set<String>,
-    onToggleCategory: (String) -> Unit,
+    selectedCategory: String,
+    onSelectCategory: (String) -> Unit,
     onAddNewCategory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val titleColor = MaterialTheme.colorScheme.onSurface
-    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-
-    val selectionSummary = remember(selectedCategories) {
-        if (selectedCategories.isEmpty()) {
-            "Select at least 1 category"
-        } else {
-            "Selected (${selectedCategories.size}): ${selectedCategories.joinToString(", ")}"
-        }
-    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -76,21 +55,11 @@ fun CategoryMultiSelectSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                FastText(
-                    text = "Category (Multi-Select)",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = titleColor
-                )
-                FastText(
-                    text = selectionSummary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selectedCategories.isEmpty()) MaterialTheme.colorScheme.error else primaryColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
+            FastText(
+                text = "Category",
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor
+            )
             TextButton(
                 onClick = onAddNewCategory,
                 modifier = Modifier.testTag("add_custom_category_button")
@@ -111,46 +80,13 @@ fun CategoryMultiSelectSection(
             modifier = Modifier.fillMaxWidth()
         ) {
             availableCategories.forEach { cat ->
-                val isSelected = selectedCategories.contains(cat)
+                val isSelected = selectedCategory == cat
                 InstantChoiceChip(
                     selected = isSelected,
                     label = cat,
-                    onClick = { onToggleCategory(cat) },
+                    onClick = { onSelectCategory(cat) },
                     modifier = Modifier.testTag("category_chip_${cat.lowercase().replace(" ", "_")}")
                 )
-            }
-
-            // Quick add chip inline
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                modifier = Modifier
-                    .clickable(
-                        interactionSource = null,
-                        indication = InstantPressIndication,
-                        role = Role.Button,
-                        onClick = onAddNewCategory
-                    )
-                    .testTag("inline_add_category_chip")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add custom category",
-                        tint = primaryColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    FastText(
-                        text = "Custom",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = primaryColor
-                    )
-                }
             }
         }
     }
@@ -158,7 +94,6 @@ fun CategoryMultiSelectSection(
 
 @Composable
 fun AddCategoryDialog(
-    type: TransactionType,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
@@ -187,7 +122,7 @@ fun AddCategoryDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "New ${if (type == TransactionType.INCOME) "Income" else "Expense"} Category",
+                text = "New Category",
                 style = MaterialTheme.typography.titleMedium
             )
         },
