@@ -449,7 +449,7 @@ object PdfStatementGenerator {
                         drawKpiCell(c, 0, y, colW, "LOAN INCOME", StatementBuilder.formatPdfAmount(statement.totalIncome), INCOME_GREEN)
                         drawKpiCell(c, 1, y, colW, "LOAN EXPENSE", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
                         drawKpiCell(c, 2, y, colW, "LOAN ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
-                        drawKpiCell(c, 3, y, colW, "NET LOAN", StatementBuilder.formatPdfAmount(statement.netCashflow, showSign = true), if (statement.netCashflow >= 0) INCOME_GREEN else EXPENSE_RED)
+                        drawKpiCell(c, 3, y, colW, "AVAILABLE LOAN", StatementBuilder.formatPdfAmount(statement.availableLoanAmount), if (statement.availableLoanAmount >= 0) BRAND_EMERALD else EXPENSE_RED)
                     }
                     ReportCategoryFilter.ALL,
                     ReportCategoryFilter.ENTRIES -> {

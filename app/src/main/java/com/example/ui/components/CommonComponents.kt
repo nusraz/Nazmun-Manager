@@ -44,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -175,9 +177,20 @@ fun DatePickerField(
     }
 
     if (showPicker) {
+        val initialMillis = remember(epochDay, showPicker) { DateUtils.epochDayToUtcMillis(epochDay) }
         val state = rememberDatePickerState(
-            initialSelectedDateMillis = DateUtils.epochDayToUtcMillis(epochDay)
+            initialSelectedDateMillis = initialMillis
         )
+        LaunchedEffect(state.selectedDateMillis, state.displayMode) {
+            val selected = state.selectedDateMillis
+            if (state.displayMode == DisplayMode.Picker && selected != null && selected != initialMillis) {
+                val pickedDay = DateUtils.utcMillisToEpochDay(selected)
+                if (pickedDay != epochDay) {
+                    onDateSelected(pickedDay)
+                }
+                showPicker = false
+            }
+        }
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
             confirmButton = {

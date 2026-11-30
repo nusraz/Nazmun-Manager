@@ -89,10 +89,14 @@ data class FinancialStatementData(
     val mealRows: List<StatementMealRow> = emptyList(),
     val bankRows: List<StatementBankRow> = emptyList(),
     val loanRows: List<StatementLedgerRow> = emptyList(),
+    val loanIncome: Double = 0.0,
+    val loanExpense: Double = 0.0,
+    val availableLoanAmount: Double = loanIncome - loanExpense,
     val formattedIncome: String = DateUtils.formatMoney(totalIncome),
     val formattedGeneralExpense: String = DateUtils.formatMoney(totalGeneralExpense),
     val formattedBajarExpense: String = DateUtils.formatMoney(totalBajarExpense),
     val formattedNetCashflow: String = DateUtils.formatMoney(netCashflow, showSign = true),
+    val formattedAvailableLoanAmount: String = DateUtils.formatMoney(availableLoanAmount),
     val formattedTotalMeals: String = DateUtils.formatMealCount(totalMeals),
     val formattedMealDays: String = "${meals.size} days",
     val formattedMealRate: String = if (totalMeals > 0) "${DateUtils.formatMoney(mealRate)} / meal" else "N/A",
@@ -277,14 +281,23 @@ object StatementBuilder {
         }
 
         val loanRowsChrono = chronologicalRows.filter { isLoanRow(it) }
+        var loanIncome = 0.0
+        var loanExpense = 0.0
         var loanRunning = 0.0
         val loanRows = loanRowsChrono.map { row ->
-            loanRunning += if (row.kind == StatementEntryKind.INCOME) row.credit else -row.debit
+            if (row.kind == StatementEntryKind.INCOME) {
+                loanIncome += row.credit
+                loanRunning += row.credit
+            } else {
+                loanExpense += row.debit
+                loanRunning -= row.debit
+            }
             row.copy(
                 runningNet = loanRunning,
                 runningNetLabel = "Net: ${DateUtils.formatMoney(loanRunning, showSign = true)}"
             )
         }.asReversed()
+        val availableLoanAmount = loanIncome - loanExpense
 
         val base = FinancialStatementData(
             periodMode = periodMode,
@@ -306,10 +319,14 @@ object StatementBuilder {
             mealRows = mealRows,
             bankRows = bankRows,
             loanRows = loanRows,
+            loanIncome = loanIncome,
+            loanExpense = loanExpense,
+            availableLoanAmount = availableLoanAmount,
             formattedIncome = DateUtils.formatMoney(totalIncome),
             formattedGeneralExpense = DateUtils.formatMoney(totalGeneralExpense),
             formattedBajarExpense = DateUtils.formatMoney(totalBajarExpense),
             formattedNetCashflow = DateUtils.formatMoney(netCashflow, showSign = true),
+            formattedAvailableLoanAmount = DateUtils.formatMoney(availableLoanAmount),
             formattedTotalMeals = DateUtils.formatMealCount(totalMeals),
             formattedMealDays = "${sortedMeals.size} days",
             formattedMealRate = if (totalMeals > 0) "${DateUtils.formatMoney(mealRate)} / meal" else "N/A",

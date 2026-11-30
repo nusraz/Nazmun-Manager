@@ -492,6 +492,12 @@ fun ReportsScreen(
                                 if (statement.netCashflow >= 0) IncomeGreen else ExpenseCoral,
                                 mutedColor
                             )
+                            ReportMetricLine(
+                                "Available Loan Amount",
+                                statement.formattedAvailableLoanAmount,
+                                if (statement.availableLoanAmount >= 0) primaryColor else ExpenseCoral,
+                                mutedColor
+                            )
                         }
                         ReportCategoryFilter.INCOME -> {
                             ReportMetricLine("Total Income", statement.formattedIncome, IncomeGreen, mutedColor)
@@ -520,9 +526,9 @@ fun ReportsScreen(
                             ReportMetricLine("Loan Khoroch", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
-                                "Net Loan Balance",
-                                statement.formattedNetCashflow,
-                                if (statement.netCashflow >= 0) IncomeGreen else ExpenseCoral,
+                                "Available Loan Amount",
+                                statement.formattedAvailableLoanAmount,
+                                if (statement.availableLoanAmount >= 0) primaryColor else ExpenseCoral,
                                 mutedColor
                             )
                         }

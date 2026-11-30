@@ -11,6 +11,7 @@ import com.example.model.MealLog
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
 import com.example.ui.components.SmoothVerticalScrollController
+import com.example.ui.components.filterSimilarCategories
 import com.example.util.DateUtils
 import com.example.util.StatementBuilder
 import com.example.util.StatementEntryKind
@@ -410,6 +411,9 @@ class ExampleUnitTest {
             categoryFilter = com.example.model.ReportCategoryFilter.ALL
         )
         assertEquals(2, allStatement.loanRows.size)
+        assertEquals(5000.0, allStatement.loanIncome, 0.01)
+        assertEquals(1500.0, allStatement.loanExpense, 0.01)
+        assertEquals(3500.0, allStatement.availableLoanAmount, 0.01)
 
         val loanOnly = StatementBuilder.applyCategoryFilter(
             allStatement,
@@ -419,10 +423,37 @@ class ExampleUnitTest {
         assertEquals(5000.0, loanOnly.totalIncome, 0.01)
         assertEquals(1500.0, loanOnly.totalOutflow, 0.01)
         assertEquals(3500.0, loanOnly.netCashflow, 0.01)
+        assertEquals(3500.0, loanOnly.availableLoanAmount, 0.01)
         assertEquals(
             "Nazmun_Manager_Statement_loan_month_November_2026.pdf",
             StatementBuilder.suggestedPdfFileName(loanOnly)
         )
+    }
+
+    @Test
+    fun categorySearch_filtersSimilarMatchesCharacterByCharacter() {
+        val categories = listOf(
+            "Salary",
+            "Transport",
+            "Food",
+            "Loan",
+            "Hand koroch",
+            "Medical",
+            "Education"
+        )
+
+        val lMatches = filterSimilarCategories(categories, "l")
+        assertEquals("Loan", lMatches.first())
+        assertTrue(lMatches.containsAll(listOf("Loan", "Salary", "Medical")))
+
+        val loMatches = filterSimilarCategories(categories, "lo")
+        assertEquals(listOf("Loan"), loMatches)
+
+        val korMatches = filterSimilarCategories(categories, "kor")
+        assertTrue(korMatches.contains("Hand koroch"))
+
+        val typoMatches = filterSimilarCategories(categories, "fod")
+        assertTrue(typoMatches.contains("Food"))
     }
 
     @Test
