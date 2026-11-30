@@ -40,7 +40,7 @@ enum class ReportCategoryFilter(val label: String, val statementTitle: String) {
     ALL("All", "Complete Statement"),
     ENTRIES("Entries Statement", "Entries Statement"),
     INCOME("Income Only", "Income Statement"),
-    KHOROCH("Khoroch Only", "Khoroch Statement"),
+    KHOROCH("Expenses Only", "Expenses Statement"),
     LOAN("Loan", "Loan Statement"),
     MEALS("Meal Statement", "Meal Statement")
 }
@@ -132,4 +132,9 @@ sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
+}
+
+object LedgerConstants {
+    const val NO_BANK_ID = "no_bank"
+    const val NO_BANK_LABEL = "No Bank"
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -66,10 +67,14 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
@@ -288,6 +293,60 @@ fun FastText(
     )
 }
 
+/**
+ * Single-pass auto-fitting text for balance counters, KPI cards, and monetary amounts.
+ * Uses [rememberTextMeasurer] inside [BoxWithConstraints] to pick the largest readable font size
+ * between [minFontSize] and `style.fontSize` in a single layout pass with zero extra recompositions.
+ */
+@Composable
+fun AutoFitAmountText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    minFontSize: TextUnit = 9.5.sp,
+    textAlign: TextAlign = TextAlign.Start,
+) {
+    val textMeasurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthPx = constraints.maxWidth
+        val resolvedStyle = remember(text, style, maxWidthPx, minFontSize, textAlign) {
+            val baseSize = if (style.fontSize != TextUnit.Unspecified) style.fontSize.value else 16f
+            val minSize = minFontSize.value.coerceAtMost(baseSize)
+            val styled = style.copy(textAlign = textAlign)
+            if (maxWidthPx <= 0 || maxWidthPx == Int.MAX_VALUE) {
+                styled
+            } else {
+                var candidate = baseSize
+                var chosen = styled.copy(fontSize = candidate.sp)
+                while (candidate > minSize) {
+                    val result = textMeasurer.measure(
+                        text = text,
+                        style = chosen,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (!result.didOverflowWidth && result.size.width <= maxWidthPx) {
+                        break
+                    }
+                    candidate = (candidate - 1f).coerceAtLeast(minSize)
+                    chosen = styled.copy(fontSize = candidate.sp)
+                }
+                chosen
+            }
+        }
+        BasicText(
+            text = text,
+            style = resolvedStyle,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            color = ColorProducer { color },
+            modifier = if (textAlign != TextAlign.Start) Modifier.fillMaxWidth() else Modifier
+        )
+    }
+}
+
 @Composable
 fun FastProgressBar(
     progress: Float,
@@ -442,17 +501,16 @@ fun InstantChoiceChip(
 }
 
 /**
- * Synchronous frame-locked drag smoother with directional tremor suppression:
- * - Filters out tiny backward finger tremors (< 4.dp) so content moves strictly straight without
- *   back-and-forth vibration ("kapa kapa").
- * - Blends bursty touch deltas synchronously on the exact input frame (zero skipped frames) and
- *   hands any remaining residual cleanly to [rememberSilkyFlingBehavior] on lift.
+ * Synchronous frame-locked drag handler with minimal micro-tremor suppression:
+ * - Filters out tiny backward capacitive touch jitter (< 1.5.dp) without introducing drag lag.
+ * - Applies 100% of finger movement on the exact frame (zero animation delay) while preserving
+ *   smooth directional transitions.
  */
 @Composable
 fun rememberSmoothScrollConnection(
     state: ScrollableState,
-    dragBlendAlpha: Float = 0.58f,
-    reversalDeadbandDp: Float = 4f,
+    dragBlendAlpha: Float = 1.0f,
+    reversalDeadbandDp: Float = 1.5f,
 ): NestedScrollConnection {
     val density = LocalDensity.current
     return remember(state, density, dragBlendAlpha, reversalDeadbandDp) {
@@ -467,8 +525,8 @@ fun rememberSmoothScrollConnection(
 
 internal class SmoothVerticalScrollController(
     private val state: ScrollableState,
-    private val dragBlendAlpha: Float = 0.58f,
-    private val reversalDeadbandPx: Float = 12f,
+    private val dragBlendAlpha: Float = 1.0f,
+    private val reversalDeadbandPx: Float = 4.5f,
 ) : NestedScrollConnection {
     internal var pendingRawY: Float = 0f
         private set
@@ -501,7 +559,7 @@ internal class SmoothVerticalScrollController(
         } else {
             reversalAccumPx += dy
             if (abs(reversalAccumPx) < reversalDeadbandPx) {
-                // Absorb reverse micro-tremor so text never twitches backwards
+                // Absorb sub-pixel reverse micro-tremor without blocking real direction changes
                 return Offset(0f, dy)
             } else {
                 val overflow = reversalAccumPx
@@ -513,7 +571,7 @@ internal class SmoothVerticalScrollController(
         }
 
         val total = pendingRawY + filteredDy
-        val emit = total * dragBlendAlpha
+        val emit = if (dragBlendAlpha >= 0.999f) total else total * dragBlendAlpha
         pendingRawY = total - emit
         return Offset(0f, dy - emit)
     }
@@ -544,15 +602,15 @@ internal class SmoothVerticalScrollController(
 }
 
 /**
- * Silky exponential fling decay with gentle velocity damping so fast flicks glide straight and
- * smoothly without stroboscopic eye strain or abrupt braking.
+ * Fast, responsive exponential fling decay with boosted flick velocity and high velocity ceiling
+ * so scrolling across long ledgers and cards feels instant and effortless.
  */
 @Composable
 fun rememberSilkyFlingBehavior(
     smoothConnection: NestedScrollConnection? = null,
-    frictionMultiplier: Float = 0.72f,
-    velocityScale: Float = 0.80f,
-    maxVelocityDp: Float = 1800f,
+    frictionMultiplier: Float = 0.65f,
+    velocityScale: Float = 1.25f,
+    maxVelocityDp: Float = 5200f,
 ): FlingBehavior {
     val density = LocalDensity.current
     val controller = smoothConnection as? SmoothVerticalScrollController
@@ -560,7 +618,7 @@ fun rememberSilkyFlingBehavior(
         val maxVelPx = with(density) { maxVelocityDp.dp.toPx() }
         val decay = exponentialDecay<Float>(
             frictionMultiplier = frictionMultiplier,
-            absVelocityThreshold = 0.5f
+            absVelocityThreshold = 1.0f
         )
         SilkyFlingBehavior(
             flingDecay = decay,
@@ -583,7 +641,7 @@ private class SilkyFlingBehavior(
         val absScaled = abs(scaled)
         val effectiveVelocity = if (absScaled > maxVelocityPx) {
             val excess = absScaled - maxVelocityPx
-            sign(scaled) * (maxVelocityPx + excess * 0.2f).coerceAtMost(maxVelocityPx * 1.25f)
+            sign(scaled) * (maxVelocityPx + excess * 0.5f).coerceAtMost(maxVelocityPx * 1.25f)
         } else {
             scaled
         }
@@ -598,7 +656,7 @@ private class SilkyFlingBehavior(
                 val decayDelta = value - lastValue
                 lastValue = value
                 val extraSlice = if (abs(remainingExtra) >= 0.25f) {
-                    remainingExtra * 0.35f
+                    remainingExtra * 0.5f
                 } else {
                     remainingExtra
                 }
@@ -615,7 +673,7 @@ private class SilkyFlingBehavior(
             animate(
                 initialValue = 0f,
                 targetValue = remainingExtra,
-                animationSpec = tween(durationMillis = 65, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 24, easing = FastOutSlowInEasing)
             ) { currentValue, _ ->
                 val delta = currentValue - lastSettled
                 lastSettled = currentValue

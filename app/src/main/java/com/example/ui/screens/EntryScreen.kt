@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,7 +51,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.TransactionType
@@ -71,10 +75,11 @@ import com.example.viewmodel.LedgerDataBundle
 
 import com.example.data.CategoryDefaults
 import com.example.ui.components.AddCategoryDialog
+import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.CategorySelectorSection
 
 enum class EntryTab(val label: String) {
-    INCOME_EXPENSE("Income / Khoroch"),
+    INCOME_EXPENSE("Income / Expenses"),
     MEAL("Meal Hishab"),
     BAJAR("Bajar")
 }
@@ -89,9 +94,9 @@ fun EntryScreen(
     customCategories: Set<String> = emptySet(),
     onAddCustomCategory: (String, (String) -> Unit) -> Unit = { _, _ -> },
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
-    onSaveTransaction: (TransactionType, Double, String, BankAccount, String?, Long, () -> Unit) -> Unit,
+    onSaveTransaction: (TransactionType, Double, String, BankAccount?, String?, Long, () -> Unit) -> Unit,
     onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
-    onSaveBajar: (String, Double, BankAccount, String?, Long, () -> Unit) -> Unit,
+    onSaveBajar: (String, Double, BankAccount?, String?, Long, () -> Unit) -> Unit,
 ) {
     val activeTabState = remember { mutableStateOf(initialTab) }
     LaunchedEffect(initialTab, entryTabNonce) {
@@ -100,11 +105,15 @@ fun EntryScreen(
     var showAddBankDialog by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
 
-    // Shared selected bank ID across Income/Expense & Bajar
+    // Shared selected bank ID across Income/Expense & Bajar (tapping selected card deselects it)
+    var hasUserTouchedBank by remember { mutableStateOf(false) }
     var selectedBankId by remember { mutableStateOf(bundle.banks.firstOrNull()?.id) }
     LaunchedEffect(bundle.banks) {
-        if (selectedBankId == null || bundle.banks.none { it.id == selectedBankId }) {
+        val currentId = selectedBankId
+        if (!hasUserTouchedBank && currentId == null) {
             selectedBankId = bundle.banks.firstOrNull()?.id
+        } else if (currentId != null && bundle.banks.none { it.id == currentId }) {
+            selectedBankId = if (hasUserTouchedBank) null else bundle.banks.firstOrNull()?.id
         }
     }
     val selectedSummary = bundle.bankSummaries.firstOrNull { it.bank.id == selectedBankId }
@@ -151,7 +160,7 @@ fun EntryScreen(
         Column {
             Text("New Entry", style = MaterialTheme.typography.headlineMedium)
             Text(
-                text = "Log daily Income, Khoroch, Meal counts, or Bajar expenses",
+                text = "Log daily Income, Expenses, Meal counts, or Bajar",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -177,7 +186,7 @@ fun EntryScreen(
                             InstantSegmentedBar(
                                 options = TransactionType.entries,
                                 selected = txType,
-                                labelProvider = { if (it == TransactionType.INCOME) "Income (+)" else "Khoroch (-)" },
+                                labelProvider = { if (it == TransactionType.INCOME) "Income (+)" else "Expenses (-)" },
                                 onSelect = { type ->
                                     txType = type
                                     txCategory = if (type == TransactionType.INCOME) "Salary" else "Transport"
@@ -217,7 +226,11 @@ fun EntryScreen(
                             BankSelectorStrip(
                                 bankSummaries = bundle.bankSummaries,
                                 selectedBankId = selectedBankId,
-                                onSelectBank = { selectedBankId = it.id; txError = null },
+                                onSelectBank = { bank ->
+                                    hasUserTouchedBank = true
+                                    selectedBankId = if (selectedBankId == bank.id) null else bank.id
+                                    txError = null
+                                },
                                 onAddNewBank = { showAddBankDialog = true }
                             )
 
@@ -301,7 +314,6 @@ fun EntryScreen(
                                         amt == null || !amt.isFinite() || amt <= 0.0 -> txError = "Enter a valid amount greater than 0."
                                         amt > 1_000_000_000.0 -> txError = "Amount cannot exceed 1,000,000,000."
                                         txCategory.trim().isEmpty() -> txError = "Please select a category."
-                                        bank == null -> txError = "Please add and select a bank/wallet first."
                                         else -> onSaveTransaction(
                                             txType,
                                             amt,
@@ -461,7 +473,7 @@ fun EntryScreen(
                             OutlinedTextField(
                                 value = bajarAmount,
                                 onValueChange = { bajarAmount = it; bajarError = null },
-                                label = { Text("Bajar Khoroch (৳)") },
+                                label = { Text("Bajar Expenses (৳)") },
                                 placeholder = { Text("0") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
@@ -490,7 +502,11 @@ fun EntryScreen(
                             BankSelectorStrip(
                                 bankSummaries = bundle.bankSummaries,
                                 selectedBankId = selectedBankId,
-                                onSelectBank = { selectedBankId = it.id; bajarError = null },
+                                onSelectBank = { bank ->
+                                    hasUserTouchedBank = true
+                                    selectedBankId = if (selectedBankId == bank.id) null else bank.id
+                                    bajarError = null
+                                },
                                 onAddNewBank = { showAddBankDialog = true }
                             )
 
@@ -531,7 +547,6 @@ fun EntryScreen(
                                         bajarTitle.trim().isEmpty() -> bajarError = "Enter what you bought in bajar."
                                         amt == null || !amt.isFinite() || amt <= 0.0 -> bajarError = "Enter a valid amount greater than 0."
                                         amt > 1_000_000_000.0 -> bajarError = "Amount cannot exceed 1,000,000,000."
-                                        bank == null -> bajarError = "Please add and select a bank/wallet first."
                                         else -> onSaveBajar(bajarTitle.trim(), amt, bank, bajarQty, bajarEpochDay) {
                                             bajarTitle = ""
                                             bajarAmount = ""
@@ -549,7 +564,7 @@ fun EntryScreen(
                             ) {
                                 Icon(Icons.Rounded.ShoppingBasket, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Save Bajar Khoroch")
+                                Text("Save Bajar Expenses")
                             }
                     }
                 }
@@ -576,36 +591,75 @@ fun MealStepperRow(
     tagPrefix: String,
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
         shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { onChange((count - 0.5).coerceAtLeast(0.0)) },
                     modifier = Modifier.testTag("${tagPrefix}_minus")
                 ) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease $label")
+                    Surface(
+                        color = MealTealBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MealTeal.copy(alpha = 0.25f)),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = "Decrease $label",
+                                tint = MealTeal,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
-                Text(
+                AutoFitAmountText(
                     text = DateUtils.formatMealCount(count),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = JetBrainsMono,
                         fontWeight = FontWeight.Bold
                     ),
-                    modifier = Modifier.padding(horizontal = 10.dp)
+                    color = MaterialTheme.colorScheme.onSurface,
+                    minFontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .widthIn(min = 38.dp, max = 56.dp)
+                        .padding(horizontal = 4.dp)
                 )
                 IconButton(
                     onClick = { onChange((count + 0.5).coerceAtMost(50.0)) },
                     modifier = Modifier.testTag("${tagPrefix}_plus")
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Increase $label")
+                    Surface(
+                        color = MealTeal,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Increase $label",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

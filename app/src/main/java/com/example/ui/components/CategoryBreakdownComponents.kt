@@ -50,6 +50,8 @@ import com.example.ui.theme.BajarAmber
 import com.example.ui.theme.BajarAmberBg
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.ExpenseCoralBg
+import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.IncomeGreenBg
 import com.example.ui.theme.MonoTitleMediumBold
 import com.example.ui.theme.MonoTitleSmallBold
 import com.example.util.CategoryBreakdownItem
@@ -63,15 +65,24 @@ fun OutflowCategoryCard(
     onClick: () -> Unit,
     metrics: FastCardMetrics = rememberFastCardMetrics(),
 ) {
-    val isBajar = item.category == "Bajar (Grocery)"
-    val accent = if (isBajar) BajarAmber else ExpenseCoral
-    val trackBg = if (isBajar) BajarAmberBg else ExpenseCoralBg
+    val isBajar = !item.isIncome && item.category == "Bajar (Grocery)"
+    val accent = when {
+        item.isIncome -> IncomeGreen
+        isBajar -> BajarAmber
+        else -> ExpenseCoral
+    }
+    val trackBg = when {
+        item.isIncome -> IncomeGreenBg
+        isBajar -> BajarAmberBg
+        else -> ExpenseCoralBg
+    }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val titleColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val arrowPainter = rememberVectorPainter(Icons.AutoMirrored.Rounded.KeyboardArrowRight)
     val arrowFilter = androidx.compose.runtime.remember(mutedColor) { ColorFilter.tint(mutedColor) }
+    val tagPrefix = if (item.isIncome) "inflow_category_" else "outflow_category_"
 
     Column(
         modifier = Modifier
@@ -84,7 +95,7 @@ fun OutflowCategoryCard(
                 onClick = onClick
             )
             .padding(14.dp)
-            .testTag("outflow_category_${item.category.lowercase().replace(" ", "_")}"),
+            .testTag("$tagPrefix${item.category.lowercase().replace(" ", "_")}"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -110,10 +121,12 @@ fun OutflowCategoryCard(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FastText(
+                AutoFitAmountText(
                     text = item.formattedTotal,
                     style = MonoTitleSmallBold,
-                    color = accent
+                    color = accent,
+                    modifier = Modifier.widthIn(max = 128.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Spacer(
@@ -143,9 +156,17 @@ fun CategoryDetailsBottomSheet(
     periodTitle: String,
     onDismiss: () -> Unit,
 ) {
-    val isBajar = item.category == "Bajar (Grocery)"
-    val accent = if (isBajar) BajarAmber else ExpenseCoral
-    val badgeBg = if (isBajar) BajarAmberBg else ExpenseCoralBg
+    val isBajar = !item.isIncome && item.category == "Bajar (Grocery)"
+    val accent = when {
+        item.isIncome -> IncomeGreen
+        isBajar -> BajarAmber
+        else -> ExpenseCoral
+    }
+    val badgeBg = when {
+        item.isIncome -> IncomeGreenBg
+        isBajar -> BajarAmberBg
+        else -> ExpenseCoralBg
+    }
     val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     Dialog(
@@ -246,22 +267,24 @@ fun CategoryDetailsBottomSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
                                     text = "Category Total (${item.entryCount} ${if (item.entryCount == 1) "entry" else "entries"})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = accent
                                 )
                                 Text(
-                                    text = "${DateUtils.formatGroupedNumber(item.sharePercent, 1)}% of selected period outflow",
+                                    text = "${DateUtils.formatGroupedNumber(item.sharePercent, 1)}% of selected period ${if (item.isIncome) "inflow" else "outflow"}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Text(
+                            AutoFitAmountText(
                                 text = item.formattedTotal,
                                 style = MonoTitleMediumBold,
-                                color = accent
+                                color = accent,
+                                modifier = Modifier.widthIn(max = 148.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End
                             )
                         }
                     }
@@ -304,9 +327,18 @@ private fun CategoryDetailEntryRow(
     row: StatementLedgerRow,
     metrics: FastCardMetrics,
 ) {
+    val isIncome = row.kind == StatementEntryKind.INCOME
     val isBajar = row.kind == StatementEntryKind.BAJAR
-    val accent = if (isBajar) BajarAmber else ExpenseCoral
-    val bg = if (isBajar) BajarAmberBg else ExpenseCoralBg
+    val accent = when {
+        isIncome -> IncomeGreen
+        isBajar -> BajarAmber
+        else -> ExpenseCoral
+    }
+    val bg = when {
+        isIncome -> IncomeGreenBg
+        isBajar -> BajarAmberBg
+        else -> ExpenseCoralBg
+    }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val titleColor = MaterialTheme.colorScheme.onSurface
@@ -366,7 +398,7 @@ private fun CategoryDetailEntryRow(
         Spacer(modifier = Modifier.width(10.dp))
 
         FastText(
-            text = row.debitLabel,
+            text = if (isIncome) row.signedAmountLabel else row.debitLabel,
             style = MonoTitleSmallBold,
             color = accent
         )

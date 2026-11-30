@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -62,13 +64,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.BankSummary
 import com.example.model.FinanceTransaction
+import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.model.epochMillisFast
@@ -76,6 +81,7 @@ import com.example.data.CategoryDefaults
 import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.CategorySelectorSection
 import com.example.ui.components.AddEditBankDialog
+import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.BankSelectorStrip
 import com.example.ui.components.DatePickerField
@@ -107,7 +113,7 @@ import com.example.viewmodel.LedgerDataBundle
 enum class ModifyFilter(val label: String) {
     ALL("All"),
     INCOME("Income"),
-    EXPENSE("Expense"),
+    EXPENSE("Expenses"),
     MEAL("Meals"),
     BAJAR("Bajar"),
     BANKS("Banks")
@@ -120,6 +126,7 @@ private sealed interface ModifiableRow {
     val uniqueKey: String
     val displayTitle: String
     val displaySubtitle: String
+    val displayNote: String?
     val displayAmount: String
     val deleteLabel: String
 
@@ -128,6 +135,7 @@ private sealed interface ModifiableRow {
         val tx: FinanceTransaction,
         override val displayTitle: String,
         override val displaySubtitle: String,
+        override val displayNote: String?,
         override val displayAmount: String,
         override val deleteLabel: String,
     ) : ModifiableRow {
@@ -141,6 +149,7 @@ private sealed interface ModifiableRow {
         val meal: MealLog,
         override val displayTitle: String,
         override val displaySubtitle: String,
+        override val displayNote: String?,
         override val displayAmount: String,
         override val deleteLabel: String,
     ) : ModifiableRow {
@@ -154,6 +163,7 @@ private sealed interface ModifiableRow {
         val bajar: BajarLog,
         override val displayTitle: String,
         override val displaySubtitle: String,
+        override val displayNote: String?,
         override val displayAmount: String,
         override val deleteLabel: String,
     ) : ModifiableRow {
@@ -173,6 +183,7 @@ private sealed interface ModifiableRow {
         override val sortDay = Long.MAX_VALUE
         override val sortMillis = Long.MAX_VALUE
         override val uniqueKey = "bank_${summary.bank.id}"
+        override val displayNote: String? = null
     }
 }
 
@@ -224,13 +235,15 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
         }
         val money = DateUtils.formatMoney(tx.amount)
         val shortDate = DateUtils.epochDayToShortDate(tx.dateEpochDay)
-        val sub = if (!tx.note.isNullOrBlank()) "$shortDate • ${tx.bankName} • ${tx.note}" else "$shortDate • ${tx.bankName}"
+        val sub = "$shortDate • ${tx.bankName}"
+        val noteText = tx.note?.trim()?.takeIf { it.isNotEmpty() }
         list.add(
             IndexedModifiableRow(
                 row = ModifiableRow.TxRow(
                     tx = tx,
                     displayTitle = tx.category,
                     displaySubtitle = sub,
+                    displayNote = noteText,
                     displayAmount = if (isIncome) "+$money" else "-$money",
                     deleteLabel = "${tx.category} ($money)"
                 ),
@@ -250,12 +263,14 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
         val totalStr = DateUtils.formatMealCount(m.totalMeals)
         val shortDate = DateUtils.epochDayToShortDate(m.dateEpochDay)
         val sub = "$shortDate • B:${DateUtils.formatMealCount(m.breakfastCount)} L:${DateUtils.formatMealCount(m.lunchCount)} D:${DateUtils.formatMealCount(m.dinnerCount)}"
+        val noteText = m.note?.trim()?.takeIf { it.isNotEmpty() }
         list.add(
             IndexedModifiableRow(
                 row = ModifiableRow.MealRow(
                     meal = m,
                     displayTitle = "Meal ($totalStr)",
                     displaySubtitle = sub,
+                    displayNote = noteText,
                     displayAmount = "${totalStr}x",
                     deleteLabel = "Meal on ${DateUtils.epochDayToDisplayDate(m.dateEpochDay)}"
                 ),
@@ -277,12 +292,14 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             append(dateLower(b.dateEpochDay))
         }
         val money = DateUtils.formatMoney(b.amount)
+        val noteText = b.quantityNote?.trim()?.takeIf { it.isNotEmpty() }
         list.add(
             IndexedModifiableRow(
                 row = ModifiableRow.BajarRow(
                     bajar = b,
                     displayTitle = b.itemTitle,
                     displaySubtitle = "${DateUtils.epochDayToShortDate(b.dateEpochDay)} • ${b.bankName}",
+                    displayNote = noteText,
                     displayAmount = "-$money",
                     deleteLabel = "${b.itemTitle} ($money)"
                 ),
@@ -323,11 +340,11 @@ fun ModifyScreen(
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
     onUpdateBank: (String, String, BankAccountType, Double, String) -> Unit,
     onDeleteBank: (String) -> Unit,
-    onUpdateTransaction: (String, TransactionType, Double, String, BankAccount, String?, Long) -> Unit,
+    onUpdateTransaction: (String, TransactionType, Double, String, BankAccount?, String?, Long) -> Unit,
     onDeleteTransaction: (String) -> Unit,
     onUpdateMeal: (String, Long, Double, Double, Double, String?) -> Unit,
     onDeleteMeal: (String) -> Unit,
-    onUpdateBajar: (String, String, Double, BankAccount, String?, Long) -> Unit,
+    onUpdateBajar: (String, String, Double, BankAccount?, String?, Long) -> Unit,
     onDeleteBajar: (String) -> Unit,
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -661,7 +678,7 @@ private fun ModifiableItemCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(70.dp)
+            .heightIn(min = 72.dp)
             .drawBehind {
                 drawRoundRect(color = surfaceColor, cornerRadius = metrics.corner16)
                 drawRoundRect(color = borderColor, cornerRadius = metrics.corner16, style = metrics.stroke1)
@@ -675,10 +692,13 @@ private fun ModifiableItemCard(
                     iconFilter = iconColorFilter
                 )
             }
-            .padding(start = 68.dp, end = 6.dp),
+            .padding(start = 68.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -693,10 +713,13 @@ private fun ModifiableItemCard(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.size(6.dp))
-                FastText(
+                AutoFitAmountText(
                     text = row.displayAmount,
                     style = MonoTitleSmallBold,
-                    color = tint
+                    color = tint,
+                    minFontSize = 9.5.sp,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(max = 122.dp)
                 )
             }
             FastText(
@@ -706,6 +729,15 @@ private fun ModifiableItemCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            row.displayNote?.let { noteText ->
+                FastText(
+                    text = "Note: $noteText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = titleColor.copy(alpha = 0.85f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Spacer(
             modifier = Modifier
@@ -757,7 +789,7 @@ private fun EditTransactionDialog(
     onAddCustomCategory: (String, (String) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onAddNewBank: () -> Unit,
-    onSave: (TransactionType, Double, String, BankAccount, String?, Long) -> Unit,
+    onSave: (TransactionType, Double, String, BankAccount?, String?, Long) -> Unit,
 ) {
     var type by remember { mutableStateOf(TransactionType.fromRaw(tx.type)) }
     var amountText by remember { mutableStateOf(tx.amount.toString()) }
@@ -771,7 +803,9 @@ private fun EditTransactionDialog(
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf(tx.note.orEmpty()) }
     var epochDay by remember { mutableLongStateOf(tx.dateEpochDay) }
-    var selectedBankId by remember { mutableStateOf(tx.bankId) }
+    var selectedBankId by remember {
+        mutableStateOf<String?>(tx.bankId.takeIf { it.isNotBlank() && it != LedgerConstants.NO_BANK_ID })
+    }
     var err by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -838,7 +872,10 @@ private fun EditTransactionDialog(
                 BankSelectorStrip(
                     bankSummaries = bankSummaries,
                     selectedBankId = selectedBankId,
-                    onSelectBank = { selectedBankId = it.id; err = null },
+                    onSelectBank = { bank ->
+                        selectedBankId = if (selectedBankId == bank.id) null else bank.id
+                        err = null
+                    },
                     onAddNewBank = onAddNewBank
                 )
                 if (err != null) {
@@ -851,12 +888,10 @@ private fun EditTransactionDialog(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     val bank = bankSummaries.firstOrNull { it.bank.id == selectedBankId }?.bank
-                        ?: bankSummaries.firstOrNull()?.bank
                     when {
                         amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
                         category.trim().isEmpty() -> err = "Please select a category."
-                        bank == null -> err = "Select a bank/wallet."
                         else -> onSave(type, amt, category.trim().take(50), bank, note, epochDay)
                     }
                 }
@@ -928,18 +963,20 @@ private fun EditBajarDialog(
     bankSummaries: List<BankSummary>,
     onDismiss: () -> Unit,
     onAddNewBank: () -> Unit,
-    onSave: (String, Double, BankAccount, String?, Long) -> Unit,
+    onSave: (String, Double, BankAccount?, String?, Long) -> Unit,
 ) {
     var title by remember { mutableStateOf(bajar.itemTitle) }
     var amountText by remember { mutableStateOf(bajar.amount.toString()) }
     var qty by remember { mutableStateOf(bajar.quantityNote.orEmpty()) }
     var epochDay by remember { mutableLongStateOf(bajar.dateEpochDay) }
-    var selectedBankId by remember { mutableStateOf(bajar.bankId) }
+    var selectedBankId by remember {
+        mutableStateOf<String?>(bajar.bankId.takeIf { it.isNotBlank() && it != LedgerConstants.NO_BANK_ID })
+    }
     var err by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Bajar Khoroch") },
+        title = { Text("Edit Bajar Expenses") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -971,7 +1008,10 @@ private fun EditBajarDialog(
                 BankSelectorStrip(
                     bankSummaries = bankSummaries,
                     selectedBankId = selectedBankId,
-                    onSelectBank = { selectedBankId = it.id; err = null },
+                    onSelectBank = { bank ->
+                        selectedBankId = if (selectedBankId == bank.id) null else bank.id
+                        err = null
+                    },
                     onAddNewBank = onAddNewBank
                 )
                 if (err != null) {
@@ -984,12 +1024,10 @@ private fun EditBajarDialog(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     val bank = bankSummaries.firstOrNull { it.bank.id == selectedBankId }?.bank
-                        ?: bankSummaries.firstOrNull()?.bank
                     when {
                         title.trim().isEmpty() -> err = "Enter bajar item title."
                         amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
-                        bank == null -> err = "Select a bank/wallet."
                         else -> onSave(title.trim(), amt, bank, qty, epochDay)
                     }
                 }

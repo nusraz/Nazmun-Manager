@@ -98,7 +98,7 @@ fun PdfStatementActionsCard(
             ReportCategoryFilter.ALL -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger & ${statement.meals.size} meal entries"
             ReportCategoryFilter.ENTRIES -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger entries"
             ReportCategoryFilter.INCOME -> "${statement.periodTitle} • ${statement.ledgerRows.size} income entries"
-            ReportCategoryFilter.KHOROCH -> "${statement.periodTitle} • ${statement.ledgerRows.size} khoroch entries"
+            ReportCategoryFilter.KHOROCH -> "${statement.periodTitle} • ${statement.ledgerRows.size} expense entries"
             ReportCategoryFilter.LOAN -> "${statement.periodTitle} • ${statement.ledgerRows.size} loan entries"
             ReportCategoryFilter.MEALS -> "${statement.periodTitle} • ${statement.meals.size} meal days"
         }
@@ -396,10 +396,13 @@ fun StatementLedgerRowCard(
                 )
             }
 
-            FastText(
+            Spacer(modifier = Modifier.width(8.dp))
+            AutoFitAmountText(
                 text = row.signedAmountLabel,
                 style = MonoTitleSmallBold,
-                color = badgeFg
+                color = badgeFg,
+                modifier = Modifier.widthIn(max = 128.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End
             )
         }
 
@@ -514,7 +517,7 @@ fun EmptyStatementCard(periodTitle: String) {
                 style = MaterialTheme.typography.titleSmall
             )
             Text(
-                text = "Add income, khoroch, bajar, or meal records to populate this statement.",
+                text = "Add income, expenses, bajar, or meal records to populate this statement.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

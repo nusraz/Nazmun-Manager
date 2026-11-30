@@ -7,6 +7,7 @@ import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.FinanceTransaction
+import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
@@ -349,7 +350,7 @@ class ExampleUnitTest {
         assertEquals(2, khorochOnly.ledgerRows.size)
         assertTrue(khorochOnly.ledgerRows.none { it.kind == com.example.util.StatementEntryKind.INCOME })
         assertEquals(
-            "Nazmun_Manager_Statement_khoroch_month_November_2026.pdf",
+            "Nazmun_Manager_Statement_expenses_month_November_2026.pdf",
             StatementBuilder.suggestedPdfFileName(khorochOnly)
         )
 
@@ -495,5 +496,137 @@ class ExampleUnitTest {
         val reverseBreakthrough = controller.onPreScroll(Offset(0f, 8f), NestedScrollSource.UserInput)
         val reverseEmitted = 8f - reverseBreakthrough.y
         assertTrue("Reverse past deadband should emit positive scroll, got $reverseEmitted", reverseEmitted > 0f)
+    }
+
+    @Test
+    fun categoryOnlyEntry_withoutSelectedBank_leavesBankBalancesUntouched_andCountsInStatements() {
+        val cash = BankAccount(
+            id = "cash_1",
+            name = "Cash",
+            accountType = BankAccountType.CASH.name,
+            openingBalance = 5000.0
+        )
+        val day = DateUtils.calendarToEpochDay(2026, 10, 15)
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t_no_bank",
+                type = TransactionType.EXPENSE.name,
+                amount = 750.0,
+                category = "Loan",
+                bankId = LedgerConstants.NO_BANK_ID,
+                bankName = LedgerConstants.NO_BANK_LABEL,
+                note = "Given to friend without bank",
+                dateEpochDay = day
+            )
+        )
+        val bundle = LedgerDataBundle(
+            banks = listOf(cash),
+            transactions = txs,
+            meals = emptyList(),
+            bajar = emptyList()
+        )
+
+        val cashSummary = bundle.bankSummaries.first { it.bank.id == "cash_1" }
+        assertEquals(5000.0, cashSummary.currentBalance, 0.01)
+        assertEquals(5000.0, bundle.totalBalanceAllBanks, 0.01)
+
+        val statement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            bankSummaries = bundle.bankSummaries
+        )
+        assertEquals(1, statement.totalEntryCount)
+        assertEquals(750.0, statement.totalOutflow, 0.01)
+        assertEquals(750.0, statement.loanExpense, 0.01)
+        assertEquals(-750.0, statement.availableLoanAmount, 0.01)
+        assertEquals("Loan", statement.categoryBreakdowns.first().category)
+        assertEquals(750.0, statement.categoryBreakdowns.first().totalAmount, 0.01)
+    }
+
+    @Test
+    fun defaultFastScrollController_hasZeroDragLag() {
+        var offset = 100f
+        val state = ScrollableState { delta ->
+            val next = (offset + delta).coerceIn(0f, 1000f)
+            val consumed = next - offset
+            offset = next
+            consumed
+        }
+        val controller = SmoothVerticalScrollController(state = state)
+
+        val consumedPre = controller.onPreScroll(Offset(0f, -80f), NestedScrollSource.UserInput)
+        assertEquals(0f, consumedPre.y, 0.001f)
+        assertEquals(0f, controller.pendingRawY, 0.001f)
+    }
+
+    @Test
+    fun incomeCategoryBreakdowns_groupsAndRanksIncomeCategories_andRespectsFilters() {
+        val d1 = DateUtils.calendarToEpochDay(2026, 10, 1)
+        val d2 = DateUtils.calendarToEpochDay(2026, 10, 5)
+        val txs = listOf(
+            FinanceTransaction(
+                id = "inc1",
+                type = TransactionType.INCOME.name,
+                amount = 30000.0,
+                category = "Salary",
+                bankName = "DBBL",
+                dateEpochDay = d1
+            ),
+            FinanceTransaction(
+                id = "inc2",
+                type = TransactionType.INCOME.name,
+                amount = 10000.0,
+                category = "Freelance",
+                bankName = "bKash",
+                dateEpochDay = d2
+            ),
+            FinanceTransaction(
+                id = "exp1",
+                type = TransactionType.EXPENSE.name,
+                amount = 2000.0,
+                category = "Transport",
+                bankName = "Cash",
+                dateEpochDay = d2
+            )
+        )
+
+        val allStatement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            bankSummaries = emptyList()
+        )
+        assertEquals(2, allStatement.incomeCategoryBreakdowns.size)
+        val topIncome = allStatement.incomeCategoryBreakdowns[0]
+        assertEquals("Salary", topIncome.category)
+        assertEquals(30000.0, topIncome.totalAmount, 0.01)
+        assertEquals(75.0, topIncome.sharePercent, 0.01)
+        assertTrue(topIncome.isIncome)
+
+        val secondIncome = allStatement.incomeCategoryBreakdowns[1]
+        assertEquals("Freelance", secondIncome.category)
+        assertEquals(25.0, secondIncome.sharePercent, 0.01)
+        assertTrue(secondIncome.isIncome)
+
+        val incomeOnly = StatementBuilder.applyCategoryFilter(
+            allStatement,
+            com.example.model.ReportCategoryFilter.INCOME
+        )
+        assertEquals(2, incomeOnly.incomeCategoryBreakdowns.size)
+        assertTrue(incomeOnly.categoryBreakdowns.isEmpty())
+
+        val expensesOnly = StatementBuilder.applyCategoryFilter(
+            allStatement,
+            com.example.model.ReportCategoryFilter.KHOROCH
+        )
+        assertTrue(expensesOnly.incomeCategoryBreakdowns.isEmpty())
+        assertEquals(1, expensesOnly.categoryBreakdowns.size)
     }
 }

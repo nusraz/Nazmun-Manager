@@ -13,7 +13,7 @@ import java.util.Locale
 
 enum class StatementEntryKind(val label: String) {
     INCOME("INCOME"),
-    EXPENSE("KHOROCH"),
+    EXPENSE("EXPENSES"),
     BAJAR("BAJAR")
 }
 
@@ -55,8 +55,9 @@ data class CategoryBreakdownItem(
     val entryCount: Int,
     val sharePercent: Double,
     val entries: List<StatementLedgerRow>,
+    val isIncome: Boolean = false,
     val formattedTotal: String = DateUtils.formatMoney(totalAmount),
-    val summarySubtitle: String = "${if (entryCount == 1) "1 entry" else "$entryCount entries"} • ${String.format(Locale.US, "%.1f%%", sharePercent)} of outflow • Tap for details",
+    val summarySubtitle: String = "${if (entryCount == 1) "1 entry" else "$entryCount entries"} • ${String.format(Locale.US, "%.1f%%", sharePercent)} of ${if (isIncome) "inflow" else "outflow"} • Tap for details",
     val progressFraction: Float = (sharePercent / 100.0).toFloat().coerceIn(0f, 1f),
 )
 
@@ -84,6 +85,7 @@ data class FinancialStatementData(
     val bankSummaries: List<BankSummary>,
     val categoryTotals: List<Pair<String, Double>>,
     val categoryBreakdowns: List<CategoryBreakdownItem>,
+    val incomeCategoryBreakdowns: List<CategoryBreakdownItem> = emptyList(),
     val ledgerRows: List<StatementLedgerRow>,
     val meals: List<MealLog>,
     val mealRows: List<StatementMealRow> = emptyList(),
@@ -220,14 +222,18 @@ object StatementBuilder {
         val ledgerRows = chronologicalRows.asReversed()
 
         val categoryEntriesMap = linkedMapOf<String, MutableList<StatementLedgerRow>>()
+        val incomeEntriesMap = linkedMapOf<String, MutableList<StatementLedgerRow>>()
         ledgerRows.forEach { row ->
-            val catKey = when (row.kind) {
-                StatementEntryKind.EXPENSE -> row.particulars
-                StatementEntryKind.BAJAR -> "Bajar (Grocery)"
-                StatementEntryKind.INCOME -> null
-            }
-            if (catKey != null) {
-                categoryEntriesMap.getOrPut(catKey) { mutableListOf() }.add(row)
+            when (row.kind) {
+                StatementEntryKind.EXPENSE -> {
+                    categoryEntriesMap.getOrPut(row.particulars) { mutableListOf() }.add(row)
+                }
+                StatementEntryKind.BAJAR -> {
+                    categoryEntriesMap.getOrPut("Bajar (Grocery)") { mutableListOf() }.add(row)
+                }
+                StatementEntryKind.INCOME -> {
+                    incomeEntriesMap.getOrPut(row.particulars) { mutableListOf() }.add(row)
+                }
             }
         }
 
@@ -243,8 +249,29 @@ object StatementBuilder {
                     entryCount = rows.size,
                     sharePercent = share,
                     entries = rows,
+                    isIncome = false,
                     formattedTotal = DateUtils.formatMoney(catTotal),
                     summarySubtitle = "$countStr • $shareStr of outflow • Tap for details",
+                    progressFraction = (share / 100.0).toFloat().coerceIn(0f, 1f),
+                )
+            }
+            .sortedByDescending { it.totalAmount }
+
+        val incomeCategoryBreakdowns = incomeEntriesMap.entries
+            .map { (cat, rows) ->
+                val catTotal = rows.sumOf { it.credit }
+                val share = if (totalIncome > 0.0) (catTotal / totalIncome) * 100.0 else 0.0
+                val countStr = if (rows.size == 1) "1 entry" else "${rows.size} entries"
+                val shareStr = "${DateUtils.formatGroupedNumber(share, 1)}%"
+                CategoryBreakdownItem(
+                    category = cat,
+                    totalAmount = catTotal,
+                    entryCount = rows.size,
+                    sharePercent = share,
+                    entries = rows,
+                    isIncome = true,
+                    formattedTotal = DateUtils.formatMoney(catTotal),
+                    summarySubtitle = "$countStr • $shareStr of inflow • Tap for details",
                     progressFraction = (share / 100.0).toFloat().coerceIn(0f, 1f),
                 )
             }
@@ -314,6 +341,7 @@ object StatementBuilder {
             bankSummaries = bankSummaries,
             categoryTotals = categoryTotals,
             categoryBreakdowns = categoryBreakdowns,
+            incomeCategoryBreakdowns = incomeCategoryBreakdowns,
             ledgerRows = ledgerRows,
             meals = sortedMeals,
             mealRows = mealRows,
@@ -367,6 +395,7 @@ object StatementBuilder {
                     netCashflow = base.totalIncome,
                     categoryTotals = emptyList(),
                     categoryBreakdowns = emptyList(),
+                    incomeCategoryBreakdowns = base.incomeCategoryBreakdowns,
                     ledgerRows = recomputedDesc,
                     formattedGeneralExpense = DateUtils.formatMoney(0.0),
                     formattedBajarExpense = DateUtils.formatMoney(0.0),
@@ -395,6 +424,7 @@ object StatementBuilder {
                     categoryFilter = ReportCategoryFilter.KHOROCH,
                     totalIncome = 0.0,
                     netCashflow = -outflow,
+                    incomeCategoryBreakdowns = emptyList(),
                     ledgerRows = recomputedDesc,
                     formattedIncome = DateUtils.formatMoney(0.0),
                     formattedNetCashflow = DateUtils.formatMoney(-outflow, showSign = true)
@@ -436,8 +466,35 @@ object StatementBuilder {
                                 entryCount = rows.size,
                                 sharePercent = share,
                                 entries = rows,
+                                isIncome = false,
                                 formattedTotal = DateUtils.formatMoney(catTotal),
                                 summarySubtitle = "$countStr • $shareStr of outflow • Tap for details",
+                                progressFraction = (share / 100.0).toFloat().coerceIn(0f, 1f),
+                            )
+                        }
+                        .sortedByDescending { it.totalAmount }
+                } else {
+                    emptyList()
+                }
+                val loanIncomeBreakdowns = if (loanIncome > 0.0) {
+                    recomputedDesc
+                        .filter { it.kind == StatementEntryKind.INCOME }
+                        .groupBy { it.particulars }
+                        .entries
+                        .map { (cat, rows) ->
+                            val catTotal = rows.sumOf { it.credit }
+                            val share = (catTotal / loanIncome) * 100.0
+                            val countStr = if (rows.size == 1) "1 entry" else "${rows.size} entries"
+                            val shareStr = "${DateUtils.formatGroupedNumber(share, 1)}%"
+                            CategoryBreakdownItem(
+                                category = cat,
+                                totalAmount = catTotal,
+                                entryCount = rows.size,
+                                sharePercent = share,
+                                entries = rows,
+                                isIncome = true,
+                                formattedTotal = DateUtils.formatMoney(catTotal),
+                                summarySubtitle = "$countStr • $shareStr of inflow • Tap for details",
                                 progressFraction = (share / 100.0).toFloat().coerceIn(0f, 1f),
                             )
                         }
@@ -453,6 +510,7 @@ object StatementBuilder {
                     netCashflow = loanIncome - loanExpense,
                     categoryTotals = loanBreakdowns.map { it.category to it.totalAmount },
                     categoryBreakdowns = loanBreakdowns,
+                    incomeCategoryBreakdowns = loanIncomeBreakdowns,
                     ledgerRows = recomputedDesc,
                     loanRows = recomputedDesc,
                     formattedIncome = DateUtils.formatMoney(loanIncome),
@@ -487,7 +545,7 @@ object StatementBuilder {
             ReportCategoryFilter.ALL -> ""
             ReportCategoryFilter.ENTRIES -> "entries_"
             ReportCategoryFilter.INCOME -> "income_"
-            ReportCategoryFilter.KHOROCH -> "khoroch_"
+            ReportCategoryFilter.KHOROCH -> "expenses_"
             ReportCategoryFilter.LOAN -> "loan_"
             ReportCategoryFilter.MEALS -> "meals_"
         }

@@ -157,6 +157,9 @@ object PdfStatementGenerator {
                 if (statement.categoryTotals.isNotEmpty()) {
                     ctx.drawCategoryBreakdownSection(nextSection++)
                 }
+                if (statement.incomeCategoryBreakdowns.isNotEmpty()) {
+                    ctx.drawInflowBreakdownSection(nextSection++)
+                }
                 if (statement.meals.isNotEmpty()) {
                     ctx.drawMealStatementSection(sectionIndex = nextSection++)
                 }
@@ -172,12 +175,18 @@ object PdfStatementGenerator {
                 if (statement.categoryTotals.isNotEmpty()) {
                     ctx.drawCategoryBreakdownSection(nextSection++)
                 }
+                if (statement.incomeCategoryBreakdowns.isNotEmpty()) {
+                    ctx.drawInflowBreakdownSection(nextSection++)
+                }
             }
             ReportCategoryFilter.INCOME -> {
                 if (statement.bankSummaries.isNotEmpty()) {
                     ctx.drawBankBalancesSection(nextSection++)
                 }
                 ctx.drawStatementLedgerSection(nextSection++)
+                if (statement.incomeCategoryBreakdowns.isNotEmpty()) {
+                    ctx.drawInflowBreakdownSection(nextSection++)
+                }
             }
             ReportCategoryFilter.KHOROCH -> {
                 if (statement.bankSummaries.isNotEmpty()) {
@@ -422,7 +431,7 @@ object PdfStatementGenerator {
                     ReportCategoryFilter.MEALS -> {
                         drawKpiCell(c, 0, y, colW, "TOTAL MEALS", DateUtils.formatMealCount(statement.totalMeals), BRAND_EMERALD_DARK)
                         drawKpiCell(c, 1, y, colW, "MEAL DAYS", "${statement.meals.size} days", INK_PRIMARY)
-                        drawKpiCell(c, 2, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
+                        drawKpiCell(c, 2, y, colW, "BAJAR EXPENSES", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
                         drawKpiCell(
                             c,
                             3,
@@ -440,14 +449,14 @@ object PdfStatementGenerator {
                         drawKpiCell(c, 3, y, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
                     }
                     ReportCategoryFilter.KHOROCH -> {
-                        drawKpiCell(c, 0, y, colW, "GENERAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
-                        drawKpiCell(c, 1, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
-                        drawKpiCell(c, 2, y, colW, "TOTAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalOutflow), EXPENSE_RED)
+                        drawKpiCell(c, 0, y, colW, "GENERAL EXPENSES", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
+                        drawKpiCell(c, 1, y, colW, "BAJAR EXPENSES", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
+                        drawKpiCell(c, 2, y, colW, "TOTAL EXPENSES", StatementBuilder.formatPdfAmount(statement.totalOutflow), EXPENSE_RED)
                         drawKpiCell(c, 3, y, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
                     }
                     ReportCategoryFilter.LOAN -> {
                         drawKpiCell(c, 0, y, colW, "LOAN INCOME", StatementBuilder.formatPdfAmount(statement.totalIncome), INCOME_GREEN)
-                        drawKpiCell(c, 1, y, colW, "LOAN EXPENSE", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
+                        drawKpiCell(c, 1, y, colW, "LOAN EXPENSES", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
                         drawKpiCell(c, 2, y, colW, "LOAN ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
                         drawKpiCell(c, 3, y, colW, "AVAILABLE LOAN", StatementBuilder.formatPdfAmount(statement.availableLoanAmount), if (statement.availableLoanAmount >= 0) BRAND_EMERALD else EXPENSE_RED)
                     }
@@ -458,8 +467,8 @@ object PdfStatementGenerator {
 
                         // Row 1 KPIs
                         drawKpiCell(c, 0, y, colW, "TOTAL INCOME", StatementBuilder.formatPdfAmount(statement.totalIncome), INCOME_GREEN)
-                        drawKpiCell(c, 1, y, colW, "GENERAL KHOROCH", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
-                        drawKpiCell(c, 2, y, colW, "BAJAR KHOROCH", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
+                        drawKpiCell(c, 1, y, colW, "GENERAL EXPENSES", StatementBuilder.formatPdfAmount(statement.totalGeneralExpense), EXPENSE_RED)
+                        drawKpiCell(c, 2, y, colW, "BAJAR EXPENSES", StatementBuilder.formatPdfAmount(statement.totalBajarExpense), BAJAR_AMBER)
                         drawKpiCell(
                             c,
                             3,
@@ -572,9 +581,9 @@ object PdfStatementGenerator {
         fun drawStatementLedgerSection(sectionIndex: Int = 2) {
             val sectionTitle = when (statement.categoryFilter) {
                 ReportCategoryFilter.INCOME -> "$sectionIndex. INCOME STATEMENT LEDGER"
-                ReportCategoryFilter.KHOROCH -> "$sectionIndex. KHOROCH & BAJAR STATEMENT LEDGER"
+                ReportCategoryFilter.KHOROCH -> "$sectionIndex. EXPENSES & BAJAR STATEMENT LEDGER"
                 ReportCategoryFilter.LOAN -> "$sectionIndex. LOAN STATEMENT LEDGER"
-                else -> "$sectionIndex. ACCOUNT STATEMENT LEDGER (INCOME, KHOROCH & BAJAR)"
+                else -> "$sectionIndex. ACCOUNT STATEMENT LEDGER (INCOME, EXPENSES & BAJAR)"
             }
             drawSectionHeading(sectionTitle)
             // Width sum = CONTENT_WIDTH (~527)
@@ -602,9 +611,9 @@ object PdfStatementGenerator {
                     mutedPaint.textAlign = Paint.Align.CENTER
                     val emptyMsg = when (statement.categoryFilter) {
                         ReportCategoryFilter.INCOME -> "No income entries recorded for ${statement.periodTitle}."
-                        ReportCategoryFilter.KHOROCH -> "No khoroch or bajar entries recorded for ${statement.periodTitle}."
+                        ReportCategoryFilter.KHOROCH -> "No expenses or bajar entries recorded for ${statement.periodTitle}."
                         ReportCategoryFilter.LOAN -> "No loan entries recorded for ${statement.periodTitle}."
-                        else -> "No income, expense, or bajar entries recorded for ${statement.periodTitle}."
+                        else -> "No income, expenses, or bajar entries recorded for ${statement.periodTitle}."
                     }
                     c.drawText(
                         emptyMsg,
@@ -749,6 +758,36 @@ object PdfStatementGenerator {
                     zebra = idx % 2 == 1,
                     rightAlignedFrom = 1,
                     cellColors = mapOf(2 to EXPENSE_RED)
+                )
+            }
+            y += 14f
+        }
+
+        fun drawInflowBreakdownSection(sectionIndex: Int = 4) {
+            drawSectionHeading("$sectionIndex. INFLOW BREAKDOWN BY CATEGORY")
+            val cols = floatArrayOf(270f, 120f, CONTENT_WIDTH - 390f)
+            val drawHeader = {
+                drawTableHeader(
+                    columns = listOf("Income Category", "Share of Inflow", "Total Received"),
+                    widths = cols,
+                    rightAlignedFrom = 1
+                )
+            }
+            ensureSpace(38f)
+            drawHeader()
+
+            val totalIn = statement.totalIncome.coerceAtLeast(1.0)
+            statement.incomeCategoryBreakdowns.forEachIndexed { idx, item ->
+                val rowH = 19f
+                ensureSpace(rowH, onPageBreakHeader = drawHeader)
+                val pct = String.format(Locale.US, "%.1f%%", (item.totalAmount / totalIn) * 100.0)
+                drawTableRow(
+                    cells = listOf(item.category, pct, StatementBuilder.formatPdfAmount(item.totalAmount)),
+                    widths = cols,
+                    rowHeight = rowH,
+                    zebra = idx % 2 == 1,
+                    rightAlignedFrom = 1,
+                    cellColors = mapOf(2 to INCOME_GREEN)
                 )
             }
             y += 14f

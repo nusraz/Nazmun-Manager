@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,9 +24,11 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,13 +54,16 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.TransactionType
 import com.example.model.epochMillisFast
 import com.example.ui.components.AddEditBankDialog
+import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.ExpenseColorFilter
 import com.example.ui.components.FastCardMetrics
@@ -409,22 +415,34 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
                         FastText(
                             text = "Total Balance Across ${bundle.banks.size} Bank(s)",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(4.dp))
-                        FastText(
+                        AutoFitAmountText(
                             text = totalBalanceFormatted,
                             style = MonoDisplaySmallBold,
-                            color = Color.White
+                            color = Color.White,
+                            minFontSize = 18.sp,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                     FilledTonalButton(
                         onClick = onOpenEntry,
                         shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = Color.White,
+                            contentColor = EmeraldDeep
+                        ),
                         modifier = Modifier.testTag("hero_quick_entry_button")
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -443,7 +461,7 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     HeroStatPill(
-                        label = "Month Khoroch",
+                        label = "Month Expenses",
                         value = stats.formattedTotalExpense,
                         modifier = Modifier.weight(1f)
                     )
@@ -545,20 +563,38 @@ fun DashboardScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            FastText(
-                text = "Monthly Expense Breakdown",
-                style = MaterialTheme.typography.titleMedium,
-                color = onSurfaceColor
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .fastBgRect(ExpenseCoralBg, cardMetrics.corner12),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PieChart,
+                        contentDescription = null,
+                        tint = ExpenseCoral,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                FastText(
+                    text = "Monthly Expense Breakdown",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = onSurfaceColor
+                )
+            }
             BreakdownProgressRow(
-                label = "General Khoroch",
+                label = "General Expenses",
                 formattedAmount = stats.formattedGeneralExpense,
                 progress = stats.generalExpenseProgress,
                 color = ExpenseCoral,
                 labelColor = onSurfaceColor
             )
             BreakdownProgressRow(
-                label = "Bajar Khoroch",
+                label = "Bajar Expenses",
                 formattedAmount = stats.formattedBajarExpense,
                 progress = stats.bajarExpenseProgress,
                 color = BajarAmber,
@@ -662,7 +698,7 @@ fun DashboardScreen(
                 FastText("No entries yet", MaterialTheme.typography.titleMedium, onSurfaceColor)
                 Spacer(modifier = Modifier.height(4.dp))
                 FastText(
-                    "Tap Entry below to add your first Income, Khoroch, Meal, or Bajar.",
+                    "Tap Entry below to add your first Income, Expenses, Meal, or Bajar.",
                     MaterialTheme.typography.bodySmall,
                     mutedColor
                 )
@@ -714,20 +750,20 @@ private fun HeroStatPill(label: String, value: String, modifier: Modifier = Modi
             .fastRoundedBg(HeroOverlayWhite, cornerRadiusDp = 14.dp)
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        FastText(
+        AutoFitAmountText(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.8f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = Color.White.copy(alpha = 0.85f),
+            minFontSize = 9.sp,
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(2.dp))
-        FastText(
+        AutoFitAmountText(
             text = value,
             style = MonoLabelLargeBold,
             color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            minFontSize = 9.sp,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -745,9 +781,14 @@ private fun BankAccountCard(
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
-            .width(196.dp)
+            .width(204.dp)
             .drawBehind {
                 drawRoundRect(brush = brush, cornerRadius = metrics.corner20)
+                drawCircle(
+                    color = HeroCircleLight,
+                    radius = size.minDimension * 0.45f,
+                    center = Offset(size.width * 0.9f, size.height * 0.16f)
+                )
             }
             .clickable(
                 interactionSource = null,
@@ -789,17 +830,19 @@ private fun BankAccountCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        FastText(
+        AutoFitAmountText(
             text = item.formattedBalance,
             style = MonoTitleLargeBold,
-            color = Color.White
+            color = Color.White,
+            minFontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth()
         )
-        FastText(
+        AutoFitAmountText(
             text = item.formattedFlowSummary,
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.85f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            minFontSize = 9.sp,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -815,10 +858,27 @@ private fun BreakdownProgressRow(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            FastText(label, MaterialTheme.typography.bodyMedium, labelColor)
-            FastText(formattedAmount, MonoTitleSmallBold, color)
+            FastText(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
+            AutoFitAmountText(
+                text = formattedAmount,
+                style = MonoTitleSmallBold,
+                color = color,
+                minFontSize = 10.sp,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(max = 140.dp)
+            )
         }
         FastProgressBar(
             progress = progress,
@@ -845,20 +905,20 @@ private fun MiniMetricTile(
             .fastBgRect(bgColor, metrics.corner14)
             .padding(10.dp)
     ) {
-        FastText(
+        AutoFitAmountText(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = accentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            minFontSize = 9.sp,
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(2.dp))
-        FastText(
+        AutoFitAmountText(
             text = value,
             style = MonoTitleMediumBold,
             color = accentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            minFontSize = 9.5.sp,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
@@ -922,10 +982,13 @@ private fun RecentItemRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        FastText(
+        AutoFitAmountText(
             text = item.displayAmount,
             style = MonoTitleSmallBold,
-            color = tint
+            color = tint,
+            minFontSize = 9.5.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.widthIn(max = 128.dp)
         )
     }
 }

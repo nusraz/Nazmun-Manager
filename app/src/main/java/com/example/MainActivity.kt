@@ -356,7 +356,7 @@ private fun HisabKhataMain(
                                     { signOutUser(credentialManager, scope, onSignedOut) }
                                 }
                                 val onSaveTx = remember(viewModel) {
-                                    { type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount, note: String?, day: Long, done: () -> Unit ->
+                                    { type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount?, note: String?, day: Long, done: () -> Unit ->
                                         viewModel.addTransaction(type, amt, cat, bank, note, day, done)
                                     }
                                 }
@@ -366,13 +366,13 @@ private fun HisabKhataMain(
                                     }
                                 }
                                 val onSaveBajar = remember(viewModel) {
-                                    { title: String, amt: Double, bank: com.example.model.BankAccount, qty: String?, day: Long, done: () -> Unit ->
+                                    { title: String, amt: Double, bank: com.example.model.BankAccount?, qty: String?, day: Long, done: () -> Unit ->
                                         viewModel.addBajar(title, amt, bank, qty, day, done)
                                     }
                                 }
                                 val onDeleteBank = remember(viewModel) { { id: String -> viewModel.deleteBank(id) } }
                                 val onUpdateTx = remember(viewModel) {
-                                    { id: String, type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount, note: String?, day: Long ->
+                                    { id: String, type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount?, note: String?, day: Long ->
                                         viewModel.updateTransaction(id, type, amt, cat, bank, note, day)
                                     }
                                 }
@@ -384,7 +384,7 @@ private fun HisabKhataMain(
                                 }
                                 val onDeleteMeal = remember(viewModel) { { id: String -> viewModel.deleteMeal(id) } }
                                 val onUpdateBajar = remember(viewModel) {
-                                    { id: String, title: String, amt: Double, bank: com.example.model.BankAccount, qty: String?, day: Long ->
+                                    { id: String, title: String, amt: Double, bank: com.example.model.BankAccount?, qty: String?, day: Long ->
                                         viewModel.updateBajar(id, title, amt, bank, qty, day)
                                     }
                                 }

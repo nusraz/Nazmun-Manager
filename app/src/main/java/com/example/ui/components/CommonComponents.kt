@@ -246,11 +246,24 @@ fun BankSelectorStrip(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Select Bank / Wallet",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Select Bank / Wallet",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (bankSummaries.isNotEmpty()) {
+                    Text(
+                        text = if (selectedBankId == null) {
+                            "No bank selected — will add to Category only"
+                        } else {
+                            "Tap selected bank again to deselect"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             TextButton(
                 onClick = onAddNewBank,
                 modifier = Modifier.testTag("inline_add_bank_button")
@@ -341,13 +354,14 @@ fun BankSelectorStrip(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
+                            AutoFitAmountText(
                                 text = DateUtils.formatMoney(summary.currentBalance),
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontFamily = JetBrainsMono,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = if (isSelected) Color.White.copy(alpha = 0.95f) else accentStart
+                                color = if (isSelected) Color.White.copy(alpha = 0.95f) else accentStart,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }

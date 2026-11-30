@@ -13,6 +13,7 @@ import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.BankSummary
 import com.example.model.FinanceTransaction
+import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.model.UiState
@@ -241,7 +242,7 @@ class LedgerViewModel(
         type: TransactionType,
         amount: Double,
         category: String,
-        bank: BankAccount,
+        bank: BankAccount?,
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
@@ -250,8 +251,8 @@ class LedgerViewModel(
             type = type,
             amount = amount,
             category = category,
-            bankId = bank.id,
-            bankName = bank.name,
+            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
+            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
             note = note,
             dateEpochDay = dateEpochDay
         ).also {
@@ -267,7 +268,7 @@ class LedgerViewModel(
         type: TransactionType,
         amount: Double,
         category: String,
-        bank: BankAccount,
+        bank: BankAccount?,
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
@@ -277,8 +278,8 @@ class LedgerViewModel(
             type = type,
             amount = amount,
             category = category,
-            bankId = bank.id,
-            bankName = bank.name,
+            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
+            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
             note = note,
             dateEpochDay = dateEpochDay
         ).also {
@@ -341,7 +342,7 @@ class LedgerViewModel(
     fun addBajar(
         itemTitle: String,
         amount: Double,
-        bank: BankAccount,
+        bank: BankAccount?,
         quantityNote: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
@@ -349,8 +350,8 @@ class LedgerViewModel(
         repository.addBajar(
             itemTitle = itemTitle,
             amount = amount,
-            bankId = bank.id,
-            bankName = bank.name,
+            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
+            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
             quantityNote = quantityNote,
             dateEpochDay = dateEpochDay
         ).also {
@@ -365,7 +366,7 @@ class LedgerViewModel(
         bajarId: String,
         itemTitle: String,
         amount: Double,
-        bank: BankAccount,
+        bank: BankAccount?,
         quantityNote: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
@@ -374,8 +375,8 @@ class LedgerViewModel(
             bajarId = bajarId,
             itemTitle = itemTitle,
             amount = amount,
-            bankId = bank.id,
-            bankName = bank.name,
+            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
+            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
             quantityNote = quantityNote,
             dateEpochDay = dateEpochDay
         ).also {

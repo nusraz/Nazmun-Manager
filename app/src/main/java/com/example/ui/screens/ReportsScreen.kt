@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,6 +53,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.BajarLog
 import com.example.model.FinanceTransaction
@@ -59,6 +62,7 @@ import com.example.model.MealLog
 import com.example.model.ReportCategoryFilter
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
+import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.CategoryDetailsBottomSheet
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.DateRangeSelectorSection
@@ -227,9 +231,17 @@ fun ReportsScreen(
     }
     var cachedPdfForStatement by remember { mutableStateOf<Pair<FinancialStatementData, File>?>(null) }
 
+    var showAllOutflowCategories by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
+    var showAllInflowCategories by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     var showAllStatementEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     var showAllMealEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     var showAllLoanEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
+    val visibleOutflowCategories = remember(statement.categoryBreakdowns, showAllOutflowCategories) {
+        if (showAllOutflowCategories) statement.categoryBreakdowns else statement.categoryBreakdowns.take(3)
+    }
+    val visibleInflowCategories = remember(statement.incomeCategoryBreakdowns, showAllInflowCategories) {
+        if (showAllInflowCategories) statement.incomeCategoryBreakdowns else statement.incomeCategoryBreakdowns.take(3)
+    }
     val visibleLedgerRows = remember(statement.ledgerRows, showAllStatementEntries) {
         if (showAllStatementEntries) statement.ledgerRows else statement.ledgerRows.take(3)
     }
@@ -275,6 +287,9 @@ fun ReportsScreen(
     val titleColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val primaryColor = MaterialTheme.colorScheme.primary
+    val primarySoftBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    val primarySoftBorder = primaryColor.copy(alpha = 0.25f)
+    val countPillBg = MaterialTheme.colorScheme.surfaceVariant
     val cardMetrics = rememberFastCardMetrics()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -414,9 +429,12 @@ fun ReportsScreen(
 
             val includeEntries = categoryFilter != ReportCategoryFilter.MEALS && categoryFilter != ReportCategoryFilter.LOAN
             val includeCashflowComparison = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.ENTRIES
-            val includeKhoroch = categoryFilter == ReportCategoryFilter.ALL ||
+            val includeExpenses = categoryFilter == ReportCategoryFilter.ALL ||
                 categoryFilter == ReportCategoryFilter.ENTRIES ||
                 categoryFilter == ReportCategoryFilter.KHOROCH
+            val includeIncomeCategories = categoryFilter == ReportCategoryFilter.ALL ||
+                categoryFilter == ReportCategoryFilter.ENTRIES ||
+                categoryFilter == ReportCategoryFilter.INCOME
             val includeMeals = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.MEALS
             val includeLoanStatement = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.LOAN
 
@@ -451,7 +469,7 @@ fun ReportsScreen(
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
                             ChartLegendDot("Income", IncomeGreen, titleColor, cardMetrics.corner6)
-                            ChartLegendDot("Khoroch", ExpenseCoral, titleColor, cardMetrics.corner6)
+                            ChartLegendDot("Expenses", ExpenseCoral, titleColor, cardMetrics.corner6)
                             ChartLegendDot("Bajar", BajarAmber, titleColor, cardMetrics.corner6)
                         }
                     }
@@ -472,7 +490,7 @@ fun ReportsScreen(
                             ReportCategoryFilter.ALL -> "Statement Summary"
                             ReportCategoryFilter.ENTRIES -> "Entries Summary"
                             ReportCategoryFilter.INCOME -> "Income Summary"
-                            ReportCategoryFilter.KHOROCH -> "Khoroch Summary"
+                            ReportCategoryFilter.KHOROCH -> "Expenses Summary"
                             ReportCategoryFilter.LOAN -> "Loan Summary"
                             ReportCategoryFilter.MEALS -> "Meal Summary"
                         },
@@ -483,8 +501,8 @@ fun ReportsScreen(
                         ReportCategoryFilter.ALL,
                         ReportCategoryFilter.ENTRIES -> {
                             ReportMetricLine("Total Income", statement.formattedIncome, IncomeGreen, mutedColor)
-                            ReportMetricLine("General Khoroch", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
-                            ReportMetricLine("Bajar Khoroch", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            ReportMetricLine("General Expenses", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
+                            ReportMetricLine("Bajar Expenses", statement.formattedBajarExpense, BajarAmber, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
                                 "Net Savings / Balance",
@@ -511,11 +529,11 @@ fun ReportsScreen(
                             )
                         }
                         ReportCategoryFilter.KHOROCH -> {
-                            ReportMetricLine("General Khoroch", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
-                            ReportMetricLine("Bajar Khoroch", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            ReportMetricLine("General Expenses", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
+                            ReportMetricLine("Bajar Expenses", statement.formattedBajarExpense, BajarAmber, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
-                                "Total Khoroch (Outflow)",
+                                "Total Expenses (Outflow)",
                                 DateUtils.formatMoney(statement.totalOutflow),
                                 ExpenseCoral,
                                 mutedColor
@@ -523,7 +541,7 @@ fun ReportsScreen(
                         }
                         ReportCategoryFilter.LOAN -> {
                             ReportMetricLine("Loan Income", statement.formattedIncome, IncomeGreen, mutedColor)
-                            ReportMetricLine("Loan Khoroch", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
+                            ReportMetricLine("Loan Expenses", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
                                 "Available Loan Amount",
@@ -533,7 +551,7 @@ fun ReportsScreen(
                             )
                         }
                         ReportCategoryFilter.MEALS -> {
-                            ReportMetricLine("Bajar Khoroch", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            ReportMetricLine("Bajar Expenses", statement.formattedBajarExpense, BajarAmber, mutedColor)
                         }
                     }
                     if (includeMeals) {
@@ -547,24 +565,20 @@ fun ReportsScreen(
                 }
             }
 
-            // Outflow by Category (clickable for period-scoped entry details)
-            if (includeKhoroch && statement.categoryBreakdowns.isNotEmpty()) {
+            // Outflow by Category (top 3 + View More)
+            if (includeExpenses && statement.categoryBreakdowns.isNotEmpty()) {
                 item(key = "cat_header", contentType = "section_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Outflow by Category", style = MaterialTheme.typography.titleLarge)
-                        FastText(
-                            text = "${statement.categoryBreakdowns.size} categories",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = mutedColor
-                        )
-                    }
+                    ReportSectionHeader(
+                        title = "Outflow by Category",
+                        countLabel = "${statement.categoryBreakdowns.size} categories",
+                        titleColor = titleColor,
+                        pillBg = countPillBg,
+                        pillTextColor = mutedColor,
+                        cornerRadius = cardMetrics.corner8
+                    )
                 }
                 items(
-                    items = statement.categoryBreakdowns,
+                    items = visibleOutflowCategories,
                     key = { "cat_${it.category}" },
                     contentType = { "outflow_category" }
                 ) { item ->
@@ -574,31 +588,80 @@ fun ReportsScreen(
                         onClick = { selectedCategory = item }
                     )
                 }
+                if (statement.categoryBreakdowns.size > 3) {
+                    item(key = "outflow_cat_toggle", contentType = "toggle_button") {
+                        val remaining = statement.categoryBreakdowns.size - 3
+                        ReportViewMoreButton(
+                            expanded = showAllOutflowCategories,
+                            remainingCount = remaining,
+                            bg = primarySoftBg,
+                            border = primarySoftBorder,
+                            tint = primaryColor,
+                            cornerRadius = cardMetrics.corner14,
+                            stroke = cardMetrics.stroke1,
+                            tag = if (showAllOutflowCategories) "outflow_categories_show_less_button" else "outflow_categories_view_more_button",
+                            onClick = { showAllOutflowCategories = !showAllOutflowCategories }
+                        )
+                    }
+                }
+            }
+
+            // Inflow by Category directly below Outflow by Category (top 3 + View More)
+            if (includeIncomeCategories && statement.incomeCategoryBreakdowns.isNotEmpty()) {
+                item(key = "inflow_cat_header", contentType = "section_header") {
+                    ReportSectionHeader(
+                        title = "Inflow by Category",
+                        countLabel = "${statement.incomeCategoryBreakdowns.size} categories",
+                        titleColor = titleColor,
+                        pillBg = countPillBg,
+                        pillTextColor = mutedColor,
+                        cornerRadius = cardMetrics.corner8
+                    )
+                }
+                items(
+                    items = visibleInflowCategories,
+                    key = { "inflow_cat_${it.category}" },
+                    contentType = { "inflow_category" }
+                ) { item ->
+                    OutflowCategoryCard(
+                        item = item,
+                        metrics = cardMetrics,
+                        onClick = { selectedCategory = item }
+                    )
+                }
+                if (statement.incomeCategoryBreakdowns.size > 3) {
+                    item(key = "inflow_cat_toggle", contentType = "toggle_button") {
+                        val remaining = statement.incomeCategoryBreakdowns.size - 3
+                        ReportViewMoreButton(
+                            expanded = showAllInflowCategories,
+                            remainingCount = remaining,
+                            bg = primarySoftBg,
+                            border = primarySoftBorder,
+                            tint = primaryColor,
+                            cornerRadius = cardMetrics.corner14,
+                            stroke = cardMetrics.stroke1,
+                            tag = if (showAllInflowCategories) "inflow_categories_show_less_button" else "inflow_categories_view_more_button",
+                            onClick = { showAllInflowCategories = !showAllInflowCategories }
+                        )
+                    }
+                }
             }
 
             // Statement Ledger Entries Preview
             if (includeEntries) {
                 item(key = "entries_header", contentType = "section_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FastText(
-                            text = when (categoryFilter) {
-                                ReportCategoryFilter.INCOME -> "Income Entries"
-                                ReportCategoryFilter.KHOROCH -> "Khoroch Entries"
-                                else -> "Statement Entries"
-                            },
-                            style = MaterialTheme.typography.titleLarge,
-                            color = titleColor
-                        )
-                        FastText(
-                            text = "${statement.ledgerRows.size} items",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = mutedColor
-                        )
-                    }
+                    ReportSectionHeader(
+                        title = when (categoryFilter) {
+                            ReportCategoryFilter.INCOME -> "Income Entries"
+                            ReportCategoryFilter.KHOROCH -> "Expenses Entries"
+                            else -> "Statement Entries"
+                        },
+                        countLabel = "${statement.ledgerRows.size} items",
+                        titleColor = titleColor,
+                        pillBg = countPillBg,
+                        pillTextColor = mutedColor,
+                        cornerRadius = cardMetrics.corner8
+                    )
                 }
 
                 if (statement.ledgerRows.isEmpty()) {
@@ -615,38 +678,17 @@ fun ReportsScreen(
                     }
                     if (statement.ledgerRows.size > 3) {
                         item(key = "ledger_toggle", contentType = "toggle_button") {
-                            val remaining = statement.ledgerRows.size - 3
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
-                                    .clickable(
-                                        interactionSource = null,
-                                        indication = null,
-                                        role = Role.Button,
-                                        onClick = { showAllStatementEntries = !showAllStatementEntries }
-                                    )
-                                    .testTag(
-                                        if (showAllStatementEntries) "statement_entries_show_less_button"
-                                        else "statement_entries_view_more_button"
-                                    )
-                            ) {
-                                Icon(
-                                    imageVector = if (showAllStatementEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                FastText(
-                                    text = if (showAllStatementEntries) "Show Less" else "View More ($remaining more)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = primaryColor
-                                )
-                            }
+                            ReportViewMoreButton(
+                                expanded = showAllStatementEntries,
+                                remainingCount = statement.ledgerRows.size - 3,
+                                bg = primarySoftBg,
+                                border = primarySoftBorder,
+                                tint = primaryColor,
+                                cornerRadius = cardMetrics.corner14,
+                                stroke = cardMetrics.stroke1,
+                                tag = if (showAllStatementEntries) "statement_entries_show_less_button" else "statement_entries_view_more_button",
+                                onClick = { showAllStatementEntries = !showAllStatementEntries }
+                            )
                         }
                     }
                 }
@@ -655,18 +697,14 @@ fun ReportsScreen(
             // Meal Entries in Statement
             if (includeMeals && (statement.meals.isNotEmpty() || categoryFilter == ReportCategoryFilter.MEALS)) {
                 item(key = "meals_header", contentType = "section_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FastText("Meal Statement", MaterialTheme.typography.titleLarge, titleColor)
-                        FastText(
-                            text = "${statement.meals.size} days",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = mutedColor
-                        )
-                    }
+                    ReportSectionHeader(
+                        title = "Meal Statement",
+                        countLabel = "${statement.meals.size} days",
+                        titleColor = titleColor,
+                        pillBg = countPillBg,
+                        pillTextColor = mutedColor,
+                        cornerRadius = cardMetrics.corner8
+                    )
                 }
                 if (statement.meals.isEmpty()) {
                     item(key = "empty_meals", contentType = "empty") {
@@ -682,38 +720,17 @@ fun ReportsScreen(
                     }
                     if (statement.meals.size > 3) {
                         item(key = "meals_toggle", contentType = "toggle_button") {
-                            val remainingMeals = statement.meals.size - 3
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
-                                    .clickable(
-                                        interactionSource = null,
-                                        indication = null,
-                                        role = Role.Button,
-                                        onClick = { showAllMealEntries = !showAllMealEntries }
-                                    )
-                                    .testTag(
-                                        if (showAllMealEntries) "meal_statement_show_less_button"
-                                        else "meal_statement_view_more_button"
-                                    )
-                            ) {
-                                Icon(
-                                    imageVector = if (showAllMealEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                FastText(
-                                    text = if (showAllMealEntries) "Show Less" else "View More ($remainingMeals more)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = primaryColor
-                                )
-                            }
+                            ReportViewMoreButton(
+                                expanded = showAllMealEntries,
+                                remainingCount = statement.meals.size - 3,
+                                bg = primarySoftBg,
+                                border = primarySoftBorder,
+                                tint = primaryColor,
+                                cornerRadius = cardMetrics.corner14,
+                                stroke = cardMetrics.stroke1,
+                                tag = if (showAllMealEntries) "meal_statement_show_less_button" else "meal_statement_view_more_button",
+                                onClick = { showAllMealEntries = !showAllMealEntries }
+                            )
                         }
                     }
                 }
@@ -722,18 +739,14 @@ fun ReportsScreen(
             // Loan Statement Section (below Meal Statement)
             if (includeLoanStatement) {
                 item(key = "loan_header", contentType = "section_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FastText("Loan Statement", MaterialTheme.typography.titleLarge, titleColor)
-                        FastText(
-                            text = "${statement.loanRows.size} items",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = mutedColor
-                        )
-                    }
+                    ReportSectionHeader(
+                        title = "Loan Statement",
+                        countLabel = "${statement.loanRows.size} items",
+                        titleColor = titleColor,
+                        pillBg = countPillBg,
+                        pillTextColor = mutedColor,
+                        cornerRadius = cardMetrics.corner8
+                    )
                 }
                 if (statement.loanRows.isEmpty()) {
                     item(key = "empty_loan", contentType = "empty") {
@@ -749,38 +762,17 @@ fun ReportsScreen(
                     }
                     if (statement.loanRows.size > 3) {
                         item(key = "loan_toggle", contentType = "toggle_button") {
-                            val remainingLoans = statement.loanRows.size - 3
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
-                                    .clickable(
-                                        interactionSource = null,
-                                        indication = null,
-                                        role = Role.Button,
-                                        onClick = { showAllLoanEntries = !showAllLoanEntries }
-                                    )
-                                    .testTag(
-                                        if (showAllLoanEntries) "loan_statement_show_less_button"
-                                        else "loan_statement_view_more_button"
-                                    )
-                            ) {
-                                Icon(
-                                    imageVector = if (showAllLoanEntries) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                FastText(
-                                    text = if (showAllLoanEntries) "Show Less" else "View More ($remainingLoans more)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = primaryColor
-                                )
-                            }
+                            ReportViewMoreButton(
+                                expanded = showAllLoanEntries,
+                                remainingCount = statement.loanRows.size - 3,
+                                bg = primarySoftBg,
+                                border = primarySoftBorder,
+                                tint = primaryColor,
+                                cornerRadius = cardMetrics.corner14,
+                                stroke = cardMetrics.stroke1,
+                                tag = if (showAllLoanEntries) "loan_statement_show_less_button" else "loan_statement_view_more_button",
+                                onClick = { showAllLoanEntries = !showAllLoanEntries }
+                            )
                         }
                     }
                 }
@@ -804,14 +796,22 @@ fun ReportsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            FastText(bankRow.name, MaterialTheme.typography.titleSmall, titleColor)
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            FastText(
+                                text = bankRow.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = titleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             FastText(bankRow.accountType, MaterialTheme.typography.bodySmall, mutedColor)
                         }
-                        FastText(
+                        AutoFitAmountText(
                             text = bankRow.formattedBalance,
                             style = MonoTitleSmallBold,
-                            color = primaryColor
+                            color = primaryColor,
+                            modifier = Modifier.widthIn(max = 152.dp),
+                            textAlign = TextAlign.End
                         )
                     }
                 }
@@ -1042,6 +1042,84 @@ private fun ChartLegendDot(
 }
 
 @Composable
+private fun ReportSectionHeader(
+    title: String,
+    countLabel: String,
+    titleColor: Color,
+    pillBg: Color,
+    pillTextColor: Color,
+    cornerRadius: CornerRadius,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FastText(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = titleColor,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Box(
+            modifier = Modifier
+                .fastBgRect(pillBg, cornerRadius)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            FastText(
+                text = countLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = pillTextColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReportViewMoreButton(
+    expanded: Boolean,
+    remainingCount: Int,
+    bg: Color,
+    border: Color,
+    tint: Color,
+    cornerRadius: CornerRadius,
+    stroke: androidx.compose.ui.graphics.drawscope.Stroke,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .fastCardSurface(bg, border, cornerRadius, stroke)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .testTag(tag)
+    ) {
+        Icon(
+            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        FastText(
+            text = if (expanded) "Show Less" else "View More ($remainingCount more)",
+            style = MaterialTheme.typography.labelLarge,
+            color = tint
+        )
+    }
+}
+
+@Composable
 private fun ReportMetricLine(
     label: String,
     value: String,
@@ -1056,12 +1134,17 @@ private fun ReportMetricLine(
         FastText(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = labelColor
+            color = labelColor,
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        FastText(
+        AutoFitAmountText(
             text = value,
             style = MonoTitleSmallBold,
-            color = valueColor
+            color = valueColor,
+            modifier = Modifier.widthIn(max = 160.dp),
+            textAlign = TextAlign.End
         )
     }
 }

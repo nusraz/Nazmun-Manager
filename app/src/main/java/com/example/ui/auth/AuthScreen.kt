@@ -120,7 +120,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Income, Khoroch, Multi-Bank Balances, Meal Count & Bajar — synced cleanly across devices.",
+                    text = "Income, Expenses, Multi-Bank Balances, Meal Count & Bajar — synced cleanly across devices.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

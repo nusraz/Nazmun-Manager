@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -96,6 +97,12 @@ fun PdfPreviewScreen(
     var loadError by remember(pdfFile) { mutableStateOf<String?>(null) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     val pageBitmaps = remember(pdfFile) { mutableStateMapOf<Int, ImageBitmap>() }
+    val pageRenderWidths = remember(pdfFile) { mutableStateMapOf<Int, Int>() }
+    val desiredRenderWidth = when {
+        zoomScale > 2.0f -> 2800
+        zoomScale > 1.35f -> 2200
+        else -> 1650
+    }
 
     var descriptor by remember(pdfFile) { mutableStateOf<ParcelFileDescriptor?>(null) }
     var renderer by remember(pdfFile) { mutableStateOf<PdfRenderer?>(null) }
@@ -110,6 +117,7 @@ fun PdfPreviewScreen(
             renderer = null
             descriptor = null
             pageBitmaps.clear()
+            pageRenderWidths.clear()
             try {
                 currentRenderer?.close()
             } catch (_: Exception) {
@@ -140,16 +148,18 @@ fun PdfPreviewScreen(
                 if (isDisposed) return@withContext
 
                 val eagerLimit = minOf(total, 1)
+                val initialWidth = 1650
                 for (idx in 0 until eagerLimit) {
-                    if (isDisposed || pageBitmaps.containsKey(idx)) continue
+                    if (isDisposed || (pageRenderWidths[idx] ?: 0) >= initialWidth) continue
                     val bmp = renderMutex.withLock {
                         if (isDisposed) null
-                        else renderPageBitmap(pdfRenderer, idx, targetWidth = 800)
+                        else renderPageBitmap(pdfRenderer, idx, targetWidth = initialWidth)
                     }
                     if (bmp != null && !isDisposed) {
                         withContext(Dispatchers.Main) {
                             if (!isDisposed) {
                                 pageBitmaps[idx] = bmp.asImageBitmap()
+                                pageRenderWidths[idx] = initialWidth
                             }
                         }
                     }
@@ -271,8 +281,8 @@ fun PdfPreviewScreen(
                                 modifier = Modifier.padding(horizontal = 2.dp)
                             )
                             IconButton(
-                                onClick = { zoomScale = (zoomScale + 0.35f).coerceAtMost(2.4f) },
-                                enabled = zoomScale < 2.35f,
+                                onClick = { zoomScale = (zoomScale + 0.35f).coerceAtMost(3.0f) },
+                                enabled = zoomScale < 2.95f,
                                 modifier = Modifier.testTag("pdf_viewer_zoom_in_button")
                             ) {
                                 Icon(
@@ -389,18 +399,31 @@ fun PdfPreviewScreen(
                                     count = pageCount,
                                     key = { index -> index }
                                 ) { pageIndex ->
-                                    LaunchedEffect(pageIndex, renderer) {
+                                    LaunchedEffect(pageIndex, renderer, desiredRenderWidth) {
                                         val pdfRenderer = renderer ?: return@LaunchedEffect
-                                        if (!isDisposed && !pageBitmaps.containsKey(pageIndex)) {
+                                        if (!isDisposed && (pageRenderWidths[pageIndex] ?: 0) < desiredRenderWidth) {
                                             withContext(Dispatchers.IO) {
                                                 val bmp = renderMutex.withLock {
-                                                    if (isDisposed || pageBitmaps.containsKey(pageIndex)) null
-                                                    else renderPageBitmap(pdfRenderer, pageIndex, targetWidth = 800)
+                                                    if (isDisposed || (pageRenderWidths[pageIndex] ?: 0) >= desiredRenderWidth) {
+                                                        null
+                                                    } else {
+                                                        renderPageBitmap(pdfRenderer, pageIndex, targetWidth = desiredRenderWidth)
+                                                    }
                                                 }
                                                 if (bmp != null && !isDisposed) {
                                                     withContext(Dispatchers.Main) {
                                                         if (!isDisposed) {
                                                             pageBitmaps[pageIndex] = bmp.asImageBitmap()
+                                                            pageRenderWidths[pageIndex] = desiredRenderWidth
+                                                            if (pageCount > 8) {
+                                                                val stalePages = pageBitmaps.keys.filter {
+                                                                    kotlin.math.abs(it - pageIndex) > 4
+                                                                }
+                                                                for (staleIdx in stalePages) {
+                                                                    pageBitmaps.remove(staleIdx)
+                                                                    pageRenderWidths.remove(staleIdx)
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -423,6 +446,7 @@ fun PdfPreviewScreen(
                                                 bitmap = pageImg,
                                                 contentDescription = "PDF Statement Page ${pageIndex + 1} of $pageCount",
                                                 contentScale = ContentScale.FillBounds,
+                                                filterQuality = FilterQuality.High,
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {

@@ -6,6 +6,7 @@ import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
 import com.example.model.FinanceTransaction
+import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.util.DateUtils
@@ -260,9 +261,13 @@ class LedgerRepository(
         return try {
             val uid = requireUserId()
             val cleanCat = category.trim().ifEmpty { "General" }.take(50)
-            val cleanBankName = bankName.trim().ifEmpty { "Account" }.take(60)
+            val safeBankId = bankId.trim().ifEmpty { LedgerConstants.NO_BANK_ID }.take(128)
+            val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+                LedgerConstants.NO_BANK_LABEL
+            } else {
+                bankName.trim().ifEmpty { "Account" }.take(60)
+            }
             require(amount > 0.0 && amount <= 1_000_000_000.0) { "Amount must be greater than 0." }
-            require(bankId.isNotBlank()) { "Please select a bank or wallet." }
             val ym = DateUtils.epochDayToYearMonth(dateEpochDay)
             val yr = DateUtils.epochDayToYear(dateEpochDay)
             val cleanNote = note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }
@@ -274,7 +279,7 @@ class LedgerRepository(
                 "type" to type.name,
                 "amount" to amount,
                 "category" to cleanCat,
-                "bankId" to bankId,
+                "bankId" to safeBankId,
                 "bankName" to cleanBankName,
                 "dateEpochDay" to dateEpochDay,
                 "yearMonth" to ym,
@@ -308,9 +313,13 @@ class LedgerRepository(
             val uid = requireUserId()
             require(transactionId.isNotBlank()) { "Transaction ID is required." }
             val cleanCat = category.trim().ifEmpty { "General" }.take(50)
-            val cleanBankName = bankName.trim().ifEmpty { "Account" }.take(60)
+            val safeBankId = bankId.trim().ifEmpty { LedgerConstants.NO_BANK_ID }.take(128)
+            val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+                LedgerConstants.NO_BANK_LABEL
+            } else {
+                bankName.trim().ifEmpty { "Account" }.take(60)
+            }
             require(amount > 0.0 && amount <= 1_000_000_000.0) { "Amount must be greater than 0." }
-            require(bankId.isNotBlank()) { "Please select a bank or wallet." }
             val ym = DateUtils.epochDayToYearMonth(dateEpochDay)
             val yr = DateUtils.epochDayToYear(dateEpochDay)
             val cleanNote = (note ?: "").trim().take(240)
@@ -323,7 +332,7 @@ class LedgerRepository(
                         "type" to type.name,
                         "amount" to amount,
                         "category" to cleanCat,
-                        "bankId" to bankId,
+                        "bankId" to safeBankId,
                         "bankName" to cleanBankName,
                         "note" to cleanNote,
                         "dateEpochDay" to dateEpochDay,
@@ -489,8 +498,12 @@ class LedgerRepository(
             val cleanTitle = itemTitle.trim()
             require(cleanTitle.isNotEmpty() && cleanTitle.length <= 100) { "Bajar item title is required (1–100 chars)." }
             require(amount > 0.0 && amount <= 1_000_000_000.0) { "Amount must be greater than 0." }
-            require(bankId.isNotBlank()) { "Please select a bank or wallet." }
-            val cleanBankName = bankName.trim().ifEmpty { "Account" }.take(60)
+            val safeBankId = bankId.trim().ifEmpty { LedgerConstants.NO_BANK_ID }.take(128)
+            val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+                LedgerConstants.NO_BANK_LABEL
+            } else {
+                bankName.trim().ifEmpty { "Account" }.take(60)
+            }
             val cleanQty = quantityNote?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
             val ym = DateUtils.epochDayToYearMonth(dateEpochDay)
             val yr = DateUtils.epochDayToYear(dateEpochDay)
@@ -501,7 +514,7 @@ class LedgerRepository(
                 "userId" to uid,
                 "itemTitle" to cleanTitle,
                 "amount" to amount,
-                "bankId" to bankId,
+                "bankId" to safeBankId,
                 "bankName" to cleanBankName,
                 "dateEpochDay" to dateEpochDay,
                 "yearMonth" to ym,
@@ -536,8 +549,12 @@ class LedgerRepository(
             val cleanTitle = itemTitle.trim()
             require(cleanTitle.isNotEmpty() && cleanTitle.length <= 100) { "Bajar item title is required (1–100 chars)." }
             require(amount > 0.0 && amount <= 1_000_000_000.0) { "Amount must be greater than 0." }
-            require(bankId.isNotBlank()) { "Please select a bank or wallet." }
-            val cleanBankName = bankName.trim().ifEmpty { "Account" }.take(60)
+            val safeBankId = bankId.trim().ifEmpty { LedgerConstants.NO_BANK_ID }.take(128)
+            val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+                LedgerConstants.NO_BANK_LABEL
+            } else {
+                bankName.trim().ifEmpty { "Account" }.take(60)
+            }
             val cleanQty = (quantityNote ?: "").trim().take(80)
             val ym = DateUtils.epochDayToYearMonth(dateEpochDay)
             val yr = DateUtils.epochDayToYear(dateEpochDay)
@@ -549,7 +566,7 @@ class LedgerRepository(
                     mapOf(
                         "itemTitle" to cleanTitle,
                         "amount" to amount,
-                        "bankId" to bankId,
+                        "bankId" to safeBankId,
                         "bankName" to cleanBankName,
                         "quantityNote" to cleanQty,
                         "dateEpochDay" to dateEpochDay,
