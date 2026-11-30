@@ -155,7 +155,7 @@ fun EntryScreen(
             .fillMaxSize()
             .nestedScroll(smoothScroll)
             .verticalScroll(scrollState, flingBehavior = silkyFling)
-            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp)
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp)
     ) {
         Column {
             Text("New Entry", style = MaterialTheme.typography.headlineMedium)

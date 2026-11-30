@@ -313,7 +313,7 @@ fun DashboardScreen(
             .fillMaxSize()
             .nestedScroll(smoothScroll)
             .verticalScroll(scrollState, flingBehavior = silkyFling)
-            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp)
+            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 36.dp)
     ) {
         // Top Editorial Bar
         Row(

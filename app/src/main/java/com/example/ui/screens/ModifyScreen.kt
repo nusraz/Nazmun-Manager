@@ -87,6 +87,7 @@ import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.model.epochMillisFast
 import com.example.data.CategoryDefaults
+import com.example.ui.components.AdaptiveModalDialog
 import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.CategorySelectorSection
 import com.example.ui.components.AddEditBankDialog
@@ -474,7 +475,7 @@ fun ModifyScreen(
         LazyColumn(
             state = listState,
             flingBehavior = silkyFling,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .weight(1f)
@@ -578,20 +579,18 @@ fun ModifyScreen(
     // Confirm Delete Dialog
     pendingDelete?.let { target ->
         val label = target.deleteLabel
-        AlertDialog(
+        AdaptiveModalDialog(
             onDismissRequest = { pendingDelete = null },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = true
-            ),
-            modifier = Modifier
-                .padding(16.dp)
-                .widthIn(max = 460.dp)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-            title = { Text("Delete Entry?") },
-            text = { Text("Are you sure you want to delete \"$label\"? Bank balances and reports will recalculate automatically.") },
-            confirmButton = {
+            maxWidth = 460.dp,
+            title = { Text("Delete Entry?", style = MaterialTheme.typography.titleLarge) },
+            content = {
+                Text("Are you sure you want to delete \"$label\"? Bank balances and reports will recalculate automatically.")
+            },
+            buttons = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Cancel")
+                }
+                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = {
                         when (target) {
@@ -606,11 +605,6 @@ fun ModifyScreen(
                     modifier = Modifier.testTag("confirm_delete_button")
                 ) {
                     Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel")
                 }
             }
         )
@@ -885,91 +879,80 @@ private fun EditTransactionDialog(
     }
     var err by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    AdaptiveModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        ),
-        modifier = Modifier
-            .padding(16.dp)
-            .widthIn(max = 520.dp)
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        title = { Text("Edit Entry") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                InstantSegmentedBar(
-                    options = TransactionType.entries,
-                    selected = type,
-                    labelProvider = { it.label },
-                    onSelect = { type = it }
-                )
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it; err = null },
-                    label = { Text("Amount (৳)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        maxWidth = 520.dp,
+        title = { Text("Edit Entry", style = MaterialTheme.typography.titleLarge) },
+        content = {
+            InstantSegmentedBar(
+                options = TransactionType.entries,
+                selected = type,
+                labelProvider = { it.label },
+                onSelect = { type = it }
+            )
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { amountText = it; err = null },
+                label = { Text("Amount (৳)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note") },
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-                val availableCategories = remember(customCategories, allTransactions, category) {
-                    val used = allTransactions
-                        .flatMap { it.category.split(",") }
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() }
-                    (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + listOf(category.trim()).filter { it.isNotEmpty() }).distinct()
-                }
+            val availableCategories = remember(customCategories, allTransactions, category) {
+                val used = allTransactions
+                    .flatMap { it.category.split(",") }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + listOf(category.trim()).filter { it.isNotEmpty() }).distinct()
+            }
 
-                CategorySelectorSection(
-                    availableCategories = availableCategories,
-                    selectedCategory = category,
-                    onSelectCategory = { cat ->
-                        category = cat
-                        err = null
-                    },
-                    onAddNewCategory = { showAddCategoryDialog = true }
-                )
+            CategorySelectorSection(
+                availableCategories = availableCategories,
+                selectedCategory = category,
+                onSelectCategory = { cat ->
+                    category = cat
+                    err = null
+                },
+                onAddNewCategory = { showAddCategoryDialog = true }
+            )
 
-                if (showAddCategoryDialog) {
-                    AddCategoryDialog(
-                        onDismiss = { showAddCategoryDialog = false },
-                        onConfirm = { name ->
-                            onAddCustomCategory(name) { added ->
-                                category = added
-                                showAddCategoryDialog = false
-                            }
+            if (showAddCategoryDialog) {
+                AddCategoryDialog(
+                    onDismiss = { showAddCategoryDialog = false },
+                    onConfirm = { name ->
+                        onAddCustomCategory(name) { added ->
+                            category = added
+                            showAddCategoryDialog = false
                         }
-                    )
-                }
-
-                DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
-                BankSelectorStrip(
-                    bankSummaries = bankSummaries,
-                    selectedBankId = selectedBankId,
-                    onSelectBank = { bank ->
-                        selectedBankId = if (selectedBankId == bank.id) null else bank.id
-                        err = null
-                    },
-                    onAddNewBank = onAddNewBank
+                    }
                 )
-                if (err != null) {
-                    Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
+            }
+
+            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
+            BankSelectorStrip(
+                bankSummaries = bankSummaries,
+                selectedBankId = selectedBankId,
+                onSelectBank = { bank ->
+                    selectedBankId = if (selectedBankId == bank.id) null else bank.id
+                    err = null
+                },
+                onAddNewBank = onAddNewBank
+            )
+            if (err != null) {
+                Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = {
+        buttons = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
@@ -982,9 +965,6 @@ private fun EditTransactionDialog(
                     }
                 }
             ) { Text("Update") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }
@@ -1002,40 +982,29 @@ private fun EditMealDialog(
     var note by remember { mutableStateOf(meal.note.orEmpty()) }
     var err by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    AdaptiveModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        ),
-        modifier = Modifier
-            .padding(16.dp)
-            .widthIn(max = 520.dp)
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        title = { Text("Edit Meal Hishab") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
-                MealStepperRow("Breakfast", b, { b = it; err = null }, "edit_b")
-                MealStepperRow("Lunch", l, { l = it; err = null }, "edit_l")
-                MealStepperRow("Dinner", d, { d = it; err = null }, "edit_d")
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (err != null) {
-                    Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
+        maxWidth = 520.dp,
+        title = { Text("Edit Meal Hishab", style = MaterialTheme.typography.titleLarge) },
+        content = {
+            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
+            MealStepperRow("Breakfast", b, { b = it; err = null }, "edit_b")
+            MealStepperRow("Lunch", l, { l = it; err = null }, "edit_l")
+            MealStepperRow("Dinner", d, { d = it; err = null }, "edit_d")
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note") },
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (err != null) {
+                Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = {
+        buttons = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
                     if (b + l + d <= 0.0) {
@@ -1045,9 +1014,6 @@ private fun EditMealDialog(
                     }
                 }
             ) { Text("Update") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }
@@ -1069,61 +1035,50 @@ private fun EditBajarDialog(
     }
     var err by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    AdaptiveModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        ),
-        modifier = Modifier
-            .padding(16.dp)
-            .widthIn(max = 520.dp)
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        title = { Text("Edit Bajar Expenses") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it; err = null },
-                    label = { Text("Bajar Items") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it; err = null },
-                    label = { Text("Amount (৳)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = qty,
-                    onValueChange = { qty = it },
-                    label = { Text("Quantity / Details") },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
-                BankSelectorStrip(
-                    bankSummaries = bankSummaries,
-                    selectedBankId = selectedBankId,
-                    onSelectBank = { bank ->
-                        selectedBankId = if (selectedBankId == bank.id) null else bank.id
-                        err = null
-                    },
-                    onAddNewBank = onAddNewBank
-                )
-                if (err != null) {
-                    Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
+        maxWidth = 520.dp,
+        title = { Text("Edit Bajar Expenses", style = MaterialTheme.typography.titleLarge) },
+        content = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it; err = null },
+                label = { Text("Bajar Items") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { amountText = it; err = null },
+                label = { Text("Amount (৳)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = qty,
+                onValueChange = { qty = it },
+                label = { Text("Quantity / Details") },
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
+            BankSelectorStrip(
+                bankSummaries = bankSummaries,
+                selectedBankId = selectedBankId,
+                onSelectBank = { bank ->
+                    selectedBankId = if (selectedBankId == bank.id) null else bank.id
+                    err = null
+                },
+                onAddNewBank = onAddNewBank
+            )
+            if (err != null) {
+                Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = {
+        buttons = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
@@ -1136,9 +1091,6 @@ private fun EditBajarDialog(
                     }
                 }
             ) { Text("Update") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

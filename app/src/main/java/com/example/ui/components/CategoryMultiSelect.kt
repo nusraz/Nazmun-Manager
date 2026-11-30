@@ -335,72 +335,56 @@ fun AddCategoryDialog(
         }
     }
 
-    AlertDialog(
+    AdaptiveModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        ),
-        modifier = Modifier
-            .padding(16.dp)
-            .widthIn(max = 460.dp)
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+        maxWidth = 460.dp,
         title = {
             Text(
                 text = "New Category",
                 style = MaterialTheme.typography.titleMedium
             )
         },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = {
+            Text(
+                text = "Add a custom category name. It will be saved permanently to your category list.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = categoryName,
+                onValueChange = {
+                    categoryName = it
+                    errorText = null
+                },
+                label = { Text("Category Name") },
+                placeholder = { Text("e.g. Snacks, Internet, Gift") },
+                singleLine = true,
+                isError = errorText != null,
+                supportingText = errorText?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    text = "Add a custom category name. It will be saved permanently to your category list.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = categoryName,
-                    onValueChange = {
-                        categoryName = it
-                        errorText = null
-                    },
-                    label = { Text("Category Name") },
-                    placeholder = { Text("e.g. Snacks, Internet, Gift") },
-                    singleLine = true,
-                    isError = errorText != null,
-                    supportingText = errorText?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .testTag("add_category_input")
-                )
-            }
+                    .focusRequester(focusRequester)
+                    .testTag("add_category_input")
+            )
         },
-        confirmButton = {
-            Button(
-                onClick = submit,
-                modifier = Modifier.testTag("confirm_add_category_button")
-            ) {
-                Text("Add Category")
-            }
-        },
-        dismissButton = {
+        buttons = {
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("cancel_add_category_button")
             ) {
                 Text("Cancel")
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = submit,
+                modifier = Modifier.testTag("confirm_add_category_button")
+            ) {
+                Text("Add Category")
             }
         }
     )

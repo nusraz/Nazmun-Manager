@@ -10,14 +10,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -76,7 +82,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.SheetsSyncConfig
@@ -218,6 +226,7 @@ fun DatePickerField(
         ) {
             DatePicker(
                 state = state,
+                modifier = Modifier.weight(1f, fill = false),
                 title = {
                     Text(
                         text = dialogTitle,
@@ -397,98 +406,89 @@ fun AddEditBankDialog(
 
     val colorKeys = listOf("EMERALD", "INDIGO", "AMBER", "TEAL", "CRIMSON", "SLATE")
 
-    AlertDialog(
+    AdaptiveModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        ),
-        modifier = Modifier
-            .padding(16.dp)
-            .widthIn(max = 500.dp)
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+        maxWidth = 500.dp,
         title = {
             Text(
                 text = if (initialBank == null) "Create Bank / Wallet" else "Edit Bank / Wallet",
                 style = MaterialTheme.typography.titleLarge
             )
         },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
+        content = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Bank or Wallet Name") },
+                placeholder = { Text("e.g., DBBL, bKash, Cash") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bank_name_input")
+            )
+
+            Text("Account Type", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Bank or Wallet Name") },
-                    placeholder = { Text("e.g., DBBL, bKash, Cash") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bank_name_input")
-                )
-
-                Text("Account Type", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    BankAccountType.entries.forEach { type ->
-                        InstantChoiceChip(
-                            selected = selectedType == type,
-                            label = type.label,
-                            onClick = { selectedType = type }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = balanceText,
-                    onValueChange = { balanceText = it },
-                    label = { Text("Opening Balance (৳)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bank_opening_balance_input")
-                )
-
-                Text("Card Accent", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    colorKeys.forEach { key ->
-                        val (color, _) = bankAccentColors(key)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(color)
-                                .clickable { selectedColor = key }
-                        ) {
-                            if (selectedColor == key) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = key,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (errorText != null) {
-                    Text(
-                        text = errorText!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                BankAccountType.entries.forEach { type ->
+                    InstantChoiceChip(
+                        selected = selectedType == type,
+                        label = type.label,
+                        onClick = { selectedType = type }
                     )
                 }
             }
+
+            OutlinedTextField(
+                value = balanceText,
+                onValueChange = { balanceText = it },
+                label = { Text("Opening Balance (৳)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bank_opening_balance_input")
+            )
+
+            Text("Card Accent", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                colorKeys.forEach { key ->
+                    val (color, _) = bankAccentColors(key)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(color)
+                            .clickable { selectedColor = key }
+                    ) {
+                        if (selectedColor == key) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = key,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (errorText != null) {
+                Text(
+                    text = errorText!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         },
-        confirmButton = {
+        buttons = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+            Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
                     val cleanName = name.trim()
@@ -503,11 +503,6 @@ fun AddEditBankDialog(
                 modifier = Modifier.testTag("save_bank_button")
             ) {
                 Text(if (initialBank == null) "Create" else "Update")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
             }
         }
     )
@@ -527,17 +522,9 @@ fun GoogleSheetsSyncDialog(
     var urlInput by remember(config.webAppUrl) { mutableStateOf(config.webAppUrl) }
     var autoSync by remember(config.autoSyncEnabled) { mutableStateOf(config.autoSyncEnabled) }
 
-    AlertDialog(
+    AdaptiveModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        ),
-        modifier = Modifier
-            .padding(16.dp)
-            .widthIn(max = 500.dp)
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+        maxWidth = 500.dp,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -549,121 +536,116 @@ fun GoogleSheetsSyncDialog(
                 Text("Google Sheets Backup", style = MaterialTheme.typography.titleLarge)
             }
         },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
+        content = {
+            Text(
+                text = "Optionally use your own Google Sheet as a live backup or database via Google Apps Script, or export CSV directly.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedTextField(
+                value = urlInput,
+                onValueChange = { urlInput = it },
+                label = { Text("Apps Script Web App URL") },
+                placeholder = { Text("https://script.google.com/macros/s/.../exec") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sheets_url_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Optionally use your own Google Sheet as a live backup or database via Google Apps Script, or export CSV directly.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    label = { Text("Apps Script Web App URL") },
-                    placeholder = { Text("https://script.google.com/macros/s/.../exec") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sheets_url_input")
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto-Backup on Entry", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Sync automatically when entries change",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = autoSync,
-                        onCheckedChange = {
-                            autoSync = it
-                            onSaveConfig(urlInput, it)
-                        }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-Backup on Entry", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Sync automatically when entries change",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                Switch(
+                    checked = autoSync,
+                    onCheckedChange = {
+                        autoSync = it
+                        onSaveConfig(urlInput, it)
+                    }
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText(
+                            "Nazmun Manager Apps Script",
+                            GoogleSheetsSyncRepository.APPS_SCRIPT_TEMPLATE
+                        )
+                    )
+                    Toast.makeText(
+                        context,
+                        "Apps Script copied! Paste in Sheet > Extensions > Apps Script",
+                        Toast.LENGTH_LONG
+                    ).show()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Copy Google Apps Script Code")
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = {
+                        onSaveConfig(urlInput, autoSync)
+                        onBackupNow(urlInput)
+                    },
+                    enabled = !isBusy && urlInput.isNotBlank(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("sheets_backup_button")
+                ) {
+                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Backup")
                 }
 
                 OutlinedButton(
                     onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(
-                            ClipData.newPlainText(
-                                "Nazmun Manager Apps Script",
-                                GoogleSheetsSyncRepository.APPS_SCRIPT_TEMPLATE
-                            )
-                        )
-                        Toast.makeText(
-                            context,
-                            "Apps Script copied! Paste in Sheet > Extensions > Apps Script",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        onSaveConfig(urlInput, autoSync)
+                        onRestoreNow(urlInput)
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Copy Google Apps Script Code")
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Button(
-                        onClick = {
-                            onSaveConfig(urlInput, autoSync)
-                            onBackupNow(urlInput)
-                        },
-                        enabled = !isBusy && urlInput.isNotBlank(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sheets_backup_button")
-                    ) {
-                        Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Backup")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            onSaveConfig(urlInput, autoSync)
-                            onRestoreNow(urlInput)
-                        },
-                        enabled = !isBusy && urlInput.isNotBlank(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("sheets_restore_button")
-                    ) {
-                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Restore")
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onExportCsv,
-                    colors = ButtonDefaults.outlinedButtonColors(),
+                    enabled = !isBusy && urlInput.isNotBlank(),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sheets_export_csv_button")
+                        .weight(1f)
+                        .testTag("sheets_restore_button")
                 ) {
-                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Export CSV for Google Sheets")
+                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Restore")
                 }
             }
+
+            OutlinedButton(
+                onClick = onExportCsv,
+                colors = ButtonDefaults.outlinedButtonColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sheets_export_csv_button")
+            ) {
+                Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Export CSV for Google Sheets")
+            }
         },
-        confirmButton = {
+        buttons = {
             TextButton(
                 onClick = {
                     onSaveConfig(urlInput, autoSync)
@@ -674,4 +656,82 @@ fun GoogleSheetsSyncDialog(
             }
         }
     )
+}
+
+@Composable
+fun AdaptiveModalDialog(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = 500.dp,
+    maxHeightFraction: Float = 0.80f,
+    title: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+    buttons: @Composable RowScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = true
+        )
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = onDismissRequest
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            val maxCardHeight = (maxHeight * maxHeightFraction).coerceAtLeast(220.dp)
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                shadowElevation = 10.dp,
+                modifier = modifier
+                    .widthIn(max = maxWidth)
+                    .fillMaxWidth()
+                    .heightIn(max = maxCardHeight)
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        title()
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        content = content
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = buttons
+                    )
+                }
+            }
+        }
+    }
 }

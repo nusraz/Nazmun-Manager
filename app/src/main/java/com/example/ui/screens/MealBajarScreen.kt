@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
+import com.example.ui.components.AdaptiveModalDialog
 import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.FastCardMetrics
@@ -213,7 +213,7 @@ fun MealBajarScreen(
     LazyColumn(
         state = listState,
         flingBehavior = silkyFling,
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
@@ -504,17 +504,9 @@ fun MealBajarScreen(
     }
 
     selectedMeal?.let { meal ->
-        AlertDialog(
+        AdaptiveModalDialog(
             onDismissRequest = { selectedMeal = null },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = true
-            ),
-            modifier = Modifier
-                .padding(16.dp)
-                .widthIn(max = 480.dp)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+            maxWidth = 480.dp,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -527,61 +519,56 @@ fun MealBajarScreen(
                     Text("Meal Entry Details", style = MaterialTheme.typography.titleMedium)
                 }
             },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+            content = {
+                MealDetailLine("Date", meal.dateLabel)
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MealDetailLine("Date", meal.dateLabel)
-                    HorizontalDivider()
+                    MealCountMiniPill("Breakfast", meal.breakfastLabel, Modifier.weight(1f))
+                    MealCountMiniPill("Lunch", meal.lunchLabel, Modifier.weight(1f))
+                    MealCountMiniPill("Dinner", meal.dinnerLabel, Modifier.weight(1f))
+                }
+                Surface(
+                    color = MealTealBg,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MealCountMiniPill("Breakfast", meal.breakfastLabel, Modifier.weight(1f))
-                        MealCountMiniPill("Lunch", meal.lunchLabel, Modifier.weight(1f))
-                        MealCountMiniPill("Dinner", meal.dinnerLabel, Modifier.weight(1f))
+                        Text("Total Meals", style = MaterialTheme.typography.labelLarge, color = MealTeal)
+                        Text(meal.totalLabel, style = MonoTitleSmallBold, color = MealTeal)
                     }
-                    Surface(
-                        color = MealTealBg,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Total Meals", style = MaterialTheme.typography.labelLarge, color = MealTeal)
-                            Text(meal.totalLabel, style = MonoTitleSmallBold, color = MealTeal)
-                        }
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Note",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = meal.note ?: "No note added for this entry.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (meal.note != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Note",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = meal.note ?: "No note added for this entry.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (meal.note != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             },
-            confirmButton = {
+            buttons = {
                 TextButton(
                     onClick = { selectedMeal = null },
                     modifier = Modifier.testTag("close_meal_details_button")
@@ -593,17 +580,9 @@ fun MealBajarScreen(
     }
 
     selectedBajar?.let { bajar ->
-        AlertDialog(
+        AdaptiveModalDialog(
             onDismissRequest = { selectedBajar = null },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = true
-            ),
-            modifier = Modifier
-                .padding(16.dp)
-                .widthIn(max = 480.dp)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+            maxWidth = 480.dp,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -616,54 +595,49 @@ fun MealBajarScreen(
                     Text("Bajar Expense Details", style = MaterialTheme.typography.titleMedium)
                 }
             },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+            content = {
+                MealDetailLine("Items", bajar.title)
+                MealDetailLine("Date", bajar.dateLabel)
+                MealDetailLine("Account", bajar.bankName)
+                Surface(
+                    color = BajarAmberBg,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    MealDetailLine("Items", bajar.title)
-                    MealDetailLine("Date", bajar.dateLabel)
-                    MealDetailLine("Account", bajar.bankName)
-                    Surface(
-                        color = BajarAmberBg,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Amount", style = MaterialTheme.typography.labelLarge, color = BajarAmber)
-                            Text(bajar.amountLabel, style = MonoTitleSmallBold, color = BajarAmber)
-                        }
+                        Text("Amount", style = MaterialTheme.typography.labelLarge, color = BajarAmber)
+                        Text(bajar.amountLabel, style = MonoTitleSmallBold, color = BajarAmber)
                     }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Quantity / Note",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = bajar.note ?: "No details or note added.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (bajar.note != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Quantity / Note",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = bajar.note ?: "No details or note added.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (bajar.note != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             },
-            confirmButton = {
+            buttons = {
                 TextButton(
                     onClick = { selectedBajar = null },
                     modifier = Modifier.testTag("close_bajar_details_button")
