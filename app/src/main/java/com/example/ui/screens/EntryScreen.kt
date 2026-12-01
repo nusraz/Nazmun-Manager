@@ -70,7 +70,16 @@ import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MealTealBg
+import com.example.ui.theme.adaptiveBadgeBg
+import com.example.ui.theme.adaptiveBajarColor
+import com.example.ui.theme.adaptiveExpenseColor
+import com.example.ui.theme.adaptiveIncomeColor
+import com.example.ui.theme.adaptiveMealColor
+import com.example.util.AppStrings
 import com.example.util.DateUtils
+import com.example.util.LocalAppLanguage
+import com.example.util.LocalIsDarkTheme
+import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
 
 import com.example.data.CategoryDefaults
@@ -83,6 +92,13 @@ enum class EntryTab(val label: String) {
     MEAL("Meal"),
     BAJAR("Bajar"),
     INTER_TRANSFER("Transfer")
+}
+
+private fun EntryTab.localizedLabel(strings: AppStrings): String = when (this) {
+    EntryTab.INCOME_EXPENSE -> strings.tabIncomeExp
+    EntryTab.MEAL -> strings.tabMeal
+    EntryTab.BAJAR -> strings.tabBajar
+    EntryTab.INTER_TRANSFER -> strings.tabTransfer
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -100,6 +116,16 @@ fun EntryScreen(
     onSaveBajar: (String, Double, BankAccount?, String?, Long, () -> Unit) -> Unit,
     onSaveTransfer: (BankAccount?, BankAccount?, Double, String?, Long, () -> Unit) -> Unit,
 ) {
+    val strings = rememberAppStrings()
+    val currentLanguage = LocalAppLanguage.current
+    val isDark = LocalIsDarkTheme.current
+    val currencySymbol = remember(currentLanguage) { DateUtils.currencySymbol }
+    val incomeTint = adaptiveIncomeColor(isDark)
+    val expenseTint = adaptiveExpenseColor(isDark)
+    val bajarTint = adaptiveBajarColor(isDark)
+    val mealTint = adaptiveMealColor(isDark)
+    val mealBadgeBg = adaptiveBadgeBg(MealTealBg, mealTint, isDark)
+
     val activeTabState = remember { mutableStateOf(initialTab) }
     LaunchedEffect(initialTab, entryTabNonce) {
         activeTabState.value = initialTab
@@ -177,9 +203,9 @@ fun EntryScreen(
             .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp)
     ) {
         Column {
-            Text("New Entry", style = MaterialTheme.typography.headlineMedium)
+            Text(strings.newEntry, style = MaterialTheme.typography.headlineMedium)
             Text(
-                text = "Log daily Income, Expenses, Meal counts, Bajar, or Inter Transfers",
+                text = strings.newEntrySubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -187,6 +213,7 @@ fun EntryScreen(
 
         EntryTabBar(
             activeTabState = activeTabState,
+            strings = strings,
             onSelectTab = { activeTabState.value = it }
         )
 
@@ -205,7 +232,7 @@ fun EntryScreen(
                             InstantSegmentedBar(
                                 options = TransactionType.entries,
                                 selected = txType,
-                                labelProvider = { if (it == TransactionType.INCOME) "Income (+)" else "Expenses (-)" },
+                                labelProvider = { if (it == TransactionType.INCOME) strings.incomePlus else strings.expensesMinus },
                                 onSelect = { type ->
                                     txType = type
                                     txCategory = if (type == TransactionType.INCOME) "Salary" else "Transport"
@@ -216,7 +243,7 @@ fun EntryScreen(
                             OutlinedTextField(
                                 value = txAmount,
                                 onValueChange = { txAmount = it; txError = null },
-                                label = { Text("Amount (৳)") },
+                                label = { Text("${strings.amountLabel} ($currencySymbol)") },
                                 placeholder = { Text("0") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
@@ -228,8 +255,8 @@ fun EntryScreen(
                             OutlinedTextField(
                                 value = txNote,
                                 onValueChange = { txNote = it },
-                                label = { Text("Note (Optional)") },
-                                placeholder = { Text("Details about this entry...") },
+                                label = { Text(strings.noteOptional) },
+                                placeholder = { Text(strings.notePlaceholder) },
                                 maxLines = 2,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -239,7 +266,7 @@ fun EntryScreen(
                             DatePickerField(
                                 epochDay = txEpochDay,
                                 onDateSelected = { txEpochDay = it },
-                                label = "Entry Date"
+                                label = strings.entryDate
                             )
 
                             BankSelectorStrip(
@@ -285,7 +312,7 @@ fun EntryScreen(
                                                 fontFamily = JetBrainsMono,
                                                 fontWeight = FontWeight.Bold
                                             ),
-                                            color = if (txType == TransactionType.INCOME) IncomeGreen else ExpenseCoral
+                                            color = if (txType == TransactionType.INCOME) incomeTint else expenseTint
                                         )
                                     }
                                 }
@@ -359,7 +386,7 @@ fun EntryScreen(
                             ) {
                                 Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Save ${txType.label}")
+                                Text(if (txType == TransactionType.INCOME) strings.saveIncome else strings.saveExpense)
                             }
                     }
                 }
@@ -378,11 +405,11 @@ fun EntryScreen(
                             DatePickerField(
                                 epochDay = mealEpochDay,
                                 onDateSelected = { mealEpochDay = it },
-                                label = "Meal Date"
+                                label = strings.mealDate
                             )
 
                             Surface(
-                                color = MealTealBg,
+                                color = mealBadgeBg,
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -392,9 +419,9 @@ fun EntryScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = MealTeal)
+                                        Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = mealTint)
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Total Meals for Day", style = MaterialTheme.typography.titleSmall, color = MealTeal)
+                                        Text(strings.totalMealsForDay, style = MaterialTheme.typography.titleSmall, color = mealTint)
                                     }
                                     Text(
                                         text = DateUtils.formatMealCount(breakfast + lunch + dinner),
@@ -402,25 +429,25 @@ fun EntryScreen(
                                             fontFamily = JetBrainsMono,
                                             fontWeight = FontWeight.Bold
                                         ),
-                                        color = MealTeal
+                                        color = mealTint
                                     )
                                 }
                             }
 
                             MealStepperRow(
-                                label = "Breakfast (Shokal)",
+                                label = strings.breakfastLabel,
                                 count = breakfast,
                                 onChange = { breakfast = it; mealError = null },
                                 tagPrefix = "breakfast"
                             )
                             MealStepperRow(
-                                label = "Lunch (Dupur)",
+                                label = strings.lunchLabel,
                                 count = lunch,
                                 onChange = { lunch = it; mealError = null },
                                 tagPrefix = "lunch"
                             )
                             MealStepperRow(
-                                label = "Dinner (Raat)",
+                                label = strings.dinnerLabel,
                                 count = dinner,
                                 onChange = { dinner = it; mealError = null },
                                 tagPrefix = "dinner"
@@ -429,8 +456,8 @@ fun EntryScreen(
                             OutlinedTextField(
                                 value = mealNote,
                                 onValueChange = { mealNote = it },
-                                label = { Text("Note (Optional)") },
-                                placeholder = { Text("e.g., Guest +1 at lunch") },
+                                label = { Text(strings.noteOptional) },
+                                placeholder = { Text(strings.notePlaceholder) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -462,7 +489,7 @@ fun EntryScreen(
                             ) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Save Meal Hishab")
+                                Text(strings.saveMealHishab)
                             }
                     }
                 }
@@ -481,7 +508,7 @@ fun EntryScreen(
                             OutlinedTextField(
                                 value = bajarTitle,
                                 onValueChange = { bajarTitle = it; bajarError = null },
-                                label = { Text("Bajar Items") },
+                                label = { Text(strings.bajarItems) },
                                 placeholder = { Text("e.g., Chal, Dal, Rui Fish, Vegetables") },
                                 singleLine = true,
                                 modifier = Modifier
@@ -492,7 +519,7 @@ fun EntryScreen(
                             OutlinedTextField(
                                 value = bajarAmount,
                                 onValueChange = { bajarAmount = it; bajarError = null },
-                                label = { Text("Bajar Expenses (৳)") },
+                                label = { Text("${strings.bajarExpensesLabel} ($currencySymbol)") },
                                 placeholder = { Text("0") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
@@ -504,7 +531,7 @@ fun EntryScreen(
                             OutlinedTextField(
                                 value = bajarQty,
                                 onValueChange = { bajarQty = it },
-                                label = { Text("Quantity / Details (Optional)") },
+                                label = { Text(strings.qtyDetailsOptional) },
                                 placeholder = { Text("e.g., 5 kg rice + 1.5 kg fish") },
                                 singleLine = true,
                                 modifier = Modifier
@@ -515,7 +542,7 @@ fun EntryScreen(
                             DatePickerField(
                                 epochDay = bajarEpochDay,
                                 onDateSelected = { bajarEpochDay = it },
-                                label = "Bajar Date"
+                                label = strings.bajarDate
                             )
 
                             BankSelectorStrip(
@@ -548,7 +575,7 @@ fun EntryScreen(
                                                 fontFamily = JetBrainsMono,
                                                 fontWeight = FontWeight.Bold
                                             ),
-                                            color = BajarAmber
+                                            color = bajarTint
                                         )
                                     }
                                 }
@@ -583,7 +610,7 @@ fun EntryScreen(
                             ) {
                                 Icon(Icons.Rounded.ShoppingBasket, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Save Bajar Expenses")
+                                Text(strings.saveBajarExpenses)
                             }
                     }
                 }
@@ -599,9 +626,9 @@ fun EntryScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text("Inter-Bank Transfer", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.interBankTransferTitle, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Transfer money between accounts / wallets without counting as income or expenses.",
+                            text = strings.interTransferDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -635,7 +662,7 @@ fun EntryScreen(
                             }
                         }
 
-                        Text("From Account (Source)", style = MaterialTheme.typography.labelMedium)
+                        Text(strings.fromAccountSource, style = MaterialTheme.typography.labelMedium)
                         BankSelectorStrip(
                             bankSummaries = bundle.bankSummaries,
                             selectedBankId = transferFromBankId,
@@ -646,7 +673,7 @@ fun EntryScreen(
                             onAddNewBank = { showAddBankDialog = true }
                         )
 
-                        Text("To Account (Destination)", style = MaterialTheme.typography.labelMedium)
+                        Text(strings.toAccountDest, style = MaterialTheme.typography.labelMedium)
                         BankSelectorStrip(
                             bankSummaries = bundle.bankSummaries,
                             selectedBankId = transferToBankId,
@@ -668,7 +695,7 @@ fun EntryScreen(
                         OutlinedTextField(
                             value = transferAmount,
                             onValueChange = { transferAmount = it; transferError = null },
-                            label = { Text("Transfer Amount (৳)") },
+                            label = { Text("${strings.transferAmountLabel} ($currencySymbol)") },
                             placeholder = { Text("0") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -680,8 +707,8 @@ fun EntryScreen(
                         OutlinedTextField(
                             value = transferNote,
                             onValueChange = { transferNote = it },
-                            label = { Text("Note (Optional)") },
-                            placeholder = { Text("Reason for transfer...") },
+                            label = { Text(strings.noteOptional) },
+                            placeholder = { Text(strings.notePlaceholder) },
                             maxLines = 2,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -691,7 +718,7 @@ fun EntryScreen(
                         DatePickerField(
                             epochDay = transferEpochDay,
                             onDateSelected = { transferEpochDay = it },
-                            label = "Transfer Date"
+                            label = strings.transferDate
                         )
 
                         val fromSummary = bundle.bankSummaries.firstOrNull { it.bank.id == transferFromBankId }
@@ -777,7 +804,7 @@ fun EntryScreen(
                         ) {
                             Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Execute Inter Transfer")
+                            Text(strings.executeInterTransfer)
                         }
                     }
                 }
@@ -803,6 +830,9 @@ fun MealStepperRow(
     onChange: (Double) -> Unit,
     tagPrefix: String,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val mealTint = adaptiveMealColor(isDark)
+    val mealBadgeBg = adaptiveBadgeBg(MealTealBg, mealTint, isDark)
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
         shape = RoundedCornerShape(14.dp),
@@ -827,16 +857,16 @@ fun MealStepperRow(
                     modifier = Modifier.testTag("${tagPrefix}_minus")
                 ) {
                     Surface(
-                        color = MealTealBg,
+                        color = mealBadgeBg,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MealTeal.copy(alpha = 0.25f)),
+                        border = BorderStroke(1.dp, mealTint.copy(alpha = 0.25f)),
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Remove,
                                 contentDescription = "Decrease $label",
-                                tint = MealTeal,
+                                tint = mealTint,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -882,12 +912,13 @@ fun MealStepperRow(
 @Composable
 private fun EntryTabBar(
     activeTabState: State<EntryTab>,
+    strings: AppStrings,
     onSelectTab: (EntryTab) -> Unit,
 ) {
     InstantSegmentedBar(
         options = EntryTab.entries,
         selected = activeTabState.value,
-        labelProvider = { it.label },
+        labelProvider = { it.localizedLabel(strings) },
         onSelect = onSelectTab,
         testTagProvider = { "entry_tab_${it.name.lowercase()}" }
     )

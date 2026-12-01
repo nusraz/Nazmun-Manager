@@ -117,8 +117,17 @@ import com.example.ui.theme.IncomeGreenBg
 import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MealTealBg
 import com.example.ui.theme.MonoTitleSmallBold
+import com.example.ui.theme.adaptiveBadgeBg
+import com.example.ui.theme.adaptiveBajarColor
+import com.example.ui.theme.adaptiveExpenseColor
+import com.example.ui.theme.adaptiveIncomeColor
+import com.example.ui.theme.adaptiveMealColor
 import com.example.ui.theme.bankAccentColors
+import com.example.util.AppStrings
 import com.example.util.DateUtils
+import com.example.util.LocalAppLanguage
+import com.example.util.LocalIsDarkTheme
+import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
 
 enum class ModifyFilter(val label: String) {
@@ -128,7 +137,17 @@ enum class ModifyFilter(val label: String) {
     MEAL("Meals"),
     BAJAR("Bajar"),
     TRANSFERS("Transfers"),
-    BANKS("Banks")
+    BANKS("Banks");
+
+    fun localizedLabel(strings: AppStrings): String = when (this) {
+        ALL -> strings.filterAll
+        INCOME -> strings.filterIncome
+        EXPENSE -> strings.filterExpenses
+        MEAL -> strings.filterMeals
+        BAJAR -> strings.filterBajar
+        TRANSFERS -> strings.filterTransfers
+        BANKS -> strings.filterBanks
+    }
 }
 
 @Immutable
@@ -220,7 +239,10 @@ private data class IndexedModifiableRow(
     val searchText: String,
 )
 
-private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedModifiableRow> {
+private fun buildIndexedModifiableRows(
+    bundle: LedgerDataBundle,
+    strings: AppStrings,
+): List<IndexedModifiableRow> {
     val dateCache = HashMap<Long, String>()
     fun dateLower(epochDay: Long): String = dateCache.getOrPut(epochDay) {
         DateUtils.epochDayToDisplayDate(epochDay).lowercase()
@@ -296,10 +318,10 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             IndexedModifiableRow(
                 row = ModifiableRow.MealRow(
                     meal = m,
-                    displayTitle = "Meal Hishab",
+                    displayTitle = strings.dailyMealCount,
                     displaySubtitle = sub,
                     displayNote = noteText,
-                    displayAmount = "${totalStr} meals",
+                    displayAmount = "$totalStr ${strings.mealsUnit}",
                     deleteLabel = "Meal on $displayDate"
                 ),
                 filterCategory = ModifyFilter.MEAL,
@@ -358,11 +380,11 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             IndexedModifiableRow(
                 row = ModifiableRow.TransferRow(
                     transfer = tr,
-                    displayTitle = "Inter Transfer",
+                    displayTitle = strings.interTransfer,
                     displaySubtitle = sub,
                     displayNote = noteText,
                     displayAmount = money,
-                    deleteLabel = "Transfer $money"
+                    deleteLabel = "${strings.interTransfer} $money"
                 ),
                 filterCategory = ModifyFilter.TRANSFERS,
                 searchText = text
@@ -422,7 +444,10 @@ fun ModifyScreen(
 
     var pendingDelete by remember { mutableStateOf<ModifiableRow?>(null) }
 
-    val indexedRows = remember(bundle) { buildIndexedModifiableRows(bundle) }
+    val currentLanguage = LocalAppLanguage.current
+    val isDark = LocalIsDarkTheme.current
+    val strings = rememberAppStrings()
+    val indexedRows = remember(bundle, currentLanguage, strings) { buildIndexedModifiableRows(bundle, strings) }
     val rows = remember(indexedRows, activeFilter, searchQuery) {
         filterIndexedRows(indexedRows, activeFilter, searchQuery)
     }
@@ -450,6 +475,15 @@ fun ModifyScreen(
     val primaryColor = MaterialTheme.colorScheme.primary
     val errorColor = MaterialTheme.colorScheme.error
 
+    val incomeColor = adaptiveIncomeColor(isDark)
+    val expenseColor = adaptiveExpenseColor(isDark)
+    val bajarColor = adaptiveBajarColor(isDark)
+    val mealColor = adaptiveMealColor(isDark)
+    val incomeBg = adaptiveBadgeBg(IncomeGreenBg, incomeColor, isDark)
+    val expenseBg = adaptiveBadgeBg(ExpenseCoralBg, expenseColor, isDark)
+    val bajarBg = adaptiveBadgeBg(BajarAmberBg, bajarColor, isDark)
+    val mealBg = adaptiveBadgeBg(MealTealBg, mealColor, isDark)
+
     val cardMetrics = rememberFastCardMetrics()
     val incomePainter = rememberVectorPainter(Icons.Rounded.ArrowDownward)
     val expensePainter = rememberVectorPainter(Icons.Rounded.ArrowUpward)
@@ -464,6 +498,10 @@ fun ModifyScreen(
     val deletePainter = rememberVectorPainter(Icons.Rounded.DeleteOutline)
     val editColorFilter = remember(primaryColor) { ColorFilter.tint(primaryColor) }
     val deleteColorFilter = remember(errorColor) { ColorFilter.tint(errorColor) }
+    val incomeColorFilter = remember(incomeColor) { ColorFilter.tint(incomeColor) }
+    val expenseColorFilter = remember(expenseColor) { ColorFilter.tint(expenseColor) }
+    val bajarColorFilter = remember(bajarColor) { ColorFilter.tint(bajarColor) }
+    val mealColorFilter = remember(mealColor) { ColorFilter.tint(mealColor) }
     val transferBadgeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
     val bankColorFilters = remember { HashMap<String, ColorFilter>(8) }
 
@@ -481,7 +519,7 @@ fun ModifyScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FastText(
-                    text = "Modify Entries",
+                    text = strings.modifyTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = titleColor,
                     modifier = Modifier
@@ -499,7 +537,7 @@ fun ModifyScreen(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                placeholder = { Text("Search category, bank, item, date...") },
+                placeholder = { Text(strings.searchPlaceholder) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
@@ -516,7 +554,7 @@ fun ModifyScreen(
                 ModifyFilter.entries.forEach { filter ->
                     InstantChoiceChip(
                         selected = activeFilter == filter,
-                        label = filter.label,
+                        label = filter.localizedLabel(strings),
                         onClick = { activeFilter = filter },
                         modifier = Modifier.testTag("modify_filter_${filter.name.lowercase()}")
                     )
@@ -570,26 +608,26 @@ fun ModifyScreen(
                     when (row) {
                         is ModifiableRow.TxRow -> if (row.tx.type == TransactionType.INCOME.name) {
                             rowPainter = incomePainter
-                            rowTint = IncomeGreen
-                            rowBg = IncomeGreenBg
-                            rowFilter = IncomeColorFilter
+                            rowTint = incomeColor
+                            rowBg = incomeBg
+                            rowFilter = incomeColorFilter
                         } else {
                             rowPainter = expensePainter
-                            rowTint = ExpenseCoral
-                            rowBg = ExpenseCoralBg
-                            rowFilter = ExpenseColorFilter
+                            rowTint = expenseColor
+                            rowBg = expenseBg
+                            rowFilter = expenseColorFilter
                         }
                         is ModifiableRow.MealRow -> {
                             rowPainter = mealPainter
-                            rowTint = MealTeal
-                            rowBg = MealTealBg
-                            rowFilter = MealColorFilter
+                            rowTint = mealColor
+                            rowBg = mealBg
+                            rowFilter = mealColorFilter
                         }
                         is ModifiableRow.BajarRow -> {
                             rowPainter = bajarPainter
-                            rowTint = BajarAmber
-                            rowBg = BajarAmberBg
-                            rowFilter = BajarColorFilter
+                            rowTint = bajarColor
+                            rowBg = bajarBg
+                            rowFilter = bajarColorFilter
                         }
                         is ModifiableRow.TransferRow -> {
                             rowPainter = transferPainter
@@ -607,7 +645,7 @@ fun ModifyScreen(
                                 BankAccountType.CARD -> cardPainter
                             }
                             rowTint = accent
-                            rowBg = accent.copy(alpha = 0.14f)
+                            rowBg = accent.copy(alpha = if (isDark) 0.24f else 0.14f)
                             rowFilter = bankColorFilters.getOrPut(accentKey) { ColorFilter.tint(accent) }
                         }
                     }
@@ -626,6 +664,8 @@ fun ModifyScreen(
                         deletePainter = deletePainter,
                         editColorFilter = editColorFilter,
                         deleteColorFilter = deleteColorFilter,
+                        editLabel = strings.editLabel,
+                        deleteLabel = strings.deleteLabel,
                         onEdit = onEditRow,
                         onDelete = onDeleteRow
                     )
@@ -640,13 +680,13 @@ fun ModifyScreen(
         AdaptiveModalDialog(
             onDismissRequest = { pendingDelete = null },
             maxWidth = 460.dp,
-            title = { Text("Delete Entry?", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("${strings.deleteLabel}?", style = MaterialTheme.typography.titleLarge) },
             content = {
                 Text("Are you sure you want to delete \"$label\"? Bank balances and reports will recalculate automatically.")
             },
             buttons = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
@@ -663,7 +703,7 @@ fun ModifyScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.testTag("confirm_delete_button")
                 ) {
-                    Text("Delete")
+                    Text(strings.deleteLabel)
                 }
             }
         )
@@ -765,6 +805,8 @@ private fun ModifiableItemCard(
     deletePainter: Painter,
     editColorFilter: ColorFilter,
     deleteColorFilter: ColorFilter,
+    editLabel: String,
+    deleteLabel: String,
     onEdit: (ModifiableRow) -> Unit,
     onDelete: (ModifiableRow) -> Unit,
 ) {
@@ -881,7 +923,7 @@ private fun ModifiableItemCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 FastText(
-                    text = "Edit",
+                    text = editLabel,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -915,7 +957,7 @@ private fun ModifiableItemCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 FastText(
-                    text = "Delete",
+                    text = deleteLabel,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.error
                 )
@@ -952,21 +994,24 @@ private fun EditTransactionDialog(
     }
     var err by remember { mutableStateOf<String?>(null) }
 
+    val strings = rememberAppStrings()
     AdaptiveModalDialog(
         onDismissRequest = onDismiss,
         maxWidth = 520.dp,
-        title = { Text("Edit Entry", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("${strings.editLabel} Entry", style = MaterialTheme.typography.titleLarge) },
         content = {
             InstantSegmentedBar(
                 options = TransactionType.entries,
                 selected = type,
-                labelProvider = { it.label },
+                labelProvider = {
+                    if (it == TransactionType.INCOME) strings.incomePlus else strings.expensesMinus
+                },
                 onSelect = { type = it }
             )
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it; err = null },
-                label = { Text("Amount (৳)") },
+                label = { Text("${strings.amountLabel} (${DateUtils.currencySymbol})") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -974,7 +1019,7 @@ private fun EditTransactionDialog(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Note") },
+                label = { Text(strings.noteOptional) },
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1024,7 +1069,7 @@ private fun EditTransactionDialog(
             }
         },
         buttons = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
@@ -1037,7 +1082,7 @@ private fun EditTransactionDialog(
                         else -> onSave(type, amt, category.trim().take(50), bank, note, epochDay)
                     }
                 }
-            ) { Text("Update") }
+            ) { Text(strings.updateLabel) }
         }
     )
 }
@@ -1055,19 +1100,20 @@ private fun EditMealDialog(
     var note by remember { mutableStateOf(meal.note.orEmpty()) }
     var err by remember { mutableStateOf<String?>(null) }
 
+    val strings = rememberAppStrings()
     AdaptiveModalDialog(
         onDismissRequest = onDismiss,
         maxWidth = 520.dp,
-        title = { Text("Edit Meal Hishab", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("${strings.editLabel} ${strings.dailyMealCount}", style = MaterialTheme.typography.titleLarge) },
         content = {
-            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
-            MealStepperRow("Breakfast", b, { b = it; err = null }, "edit_b")
-            MealStepperRow("Lunch", l, { l = it; err = null }, "edit_l")
-            MealStepperRow("Dinner", d, { d = it; err = null }, "edit_d")
+            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it }, label = strings.mealDate)
+            MealStepperRow(strings.breakfastLabel, b, { b = it; err = null }, "edit_b")
+            MealStepperRow(strings.lunchLabel, l, { l = it; err = null }, "edit_l")
+            MealStepperRow(strings.dinnerLabel, d, { d = it; err = null }, "edit_d")
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Note") },
+                label = { Text(strings.noteOptional) },
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1076,7 +1122,7 @@ private fun EditMealDialog(
             }
         },
         buttons = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
@@ -1086,7 +1132,7 @@ private fun EditMealDialog(
                         onSave(epochDay, b, l, d, note)
                     }
                 }
-            ) { Text("Update") }
+            ) { Text(strings.updateLabel) }
         }
     )
 }
@@ -1099,6 +1145,7 @@ private fun EditBajarDialog(
     onAddNewBank: () -> Unit,
     onSave: (String, Double, BankAccount?, String?, Long) -> Unit,
 ) {
+    val strings = rememberAppStrings()
     var title by remember { mutableStateOf(bajar.itemTitle) }
     var amountText by remember { mutableStateOf(bajar.amount.toString()) }
     var qty by remember { mutableStateOf(bajar.quantityNote.orEmpty()) }
@@ -1111,19 +1158,19 @@ private fun EditBajarDialog(
     AdaptiveModalDialog(
         onDismissRequest = onDismiss,
         maxWidth = 520.dp,
-        title = { Text("Edit Bajar Expenses", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("${strings.editLabel} ${strings.bajarExpenses}", style = MaterialTheme.typography.titleLarge) },
         content = {
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it; err = null },
-                label = { Text("Bajar Items") },
+                label = { Text(strings.bajarItems) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it; err = null },
-                label = { Text("Amount (৳)") },
+                label = { Text("${strings.amountLabel} (${DateUtils.currencySymbol})") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -1131,11 +1178,11 @@ private fun EditBajarDialog(
             OutlinedTextField(
                 value = qty,
                 onValueChange = { qty = it },
-                label = { Text("Quantity / Details") },
+                label = { Text(strings.qtyDetailsOptional) },
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
-            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
+            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it }, label = strings.bajarDate)
             BankSelectorStrip(
                 bankSummaries = bankSummaries,
                 selectedBankId = selectedBankId,
@@ -1150,7 +1197,7 @@ private fun EditBajarDialog(
             }
         },
         buttons = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
@@ -1163,7 +1210,7 @@ private fun EditBajarDialog(
                         else -> onSave(title.trim(), amt, bank, qty, epochDay)
                     }
                 }
-            ) { Text("Update") }
+            ) { Text(strings.updateLabel) }
         }
     )
 }
@@ -1193,12 +1240,13 @@ private fun EditTransferDialog(
     var epochDay by remember { mutableLongStateOf(transfer.dateEpochDay) }
     var err by remember { mutableStateOf<String?>(null) }
 
+    val strings = rememberAppStrings()
     AdaptiveModalDialog(
         onDismissRequest = onDismiss,
         maxWidth = 520.dp,
-        title = { Text("Edit Inter Transfer", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("${strings.editLabel} ${strings.interTransfer}", style = MaterialTheme.typography.titleLarge) },
         content = {
-            Text("From Account (Source)", style = MaterialTheme.typography.labelMedium)
+            Text(strings.fromAccountSource, style = MaterialTheme.typography.labelMedium)
             BankSelectorStrip(
                 bankSummaries = bankSummaries,
                 selectedBankId = fromBankId,
@@ -1209,7 +1257,7 @@ private fun EditTransferDialog(
                 onAddNewBank = onAddNewBank
             )
 
-            Text("To Account (Destination)", style = MaterialTheme.typography.labelMedium)
+            Text(strings.toAccountDest, style = MaterialTheme.typography.labelMedium)
             BankSelectorStrip(
                 bankSummaries = bankSummaries,
                 selectedBankId = toBankId,
@@ -1223,7 +1271,7 @@ private fun EditTransferDialog(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it; err = null },
-                label = { Text("Transfer Amount (৳)") },
+                label = { Text("${strings.transferAmountLabel} (${DateUtils.currencySymbol})") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -1232,19 +1280,19 @@ private fun EditTransferDialog(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Note (Optional)") },
+                label = { Text(strings.noteOptional) },
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
+            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it }, label = strings.transferDate)
 
             if (err != null) {
                 Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         },
         buttons = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = {
@@ -1260,7 +1308,7 @@ private fun EditTransferDialog(
                         else -> onSave(fromBank, toBank, amt, note, epochDay)
                     }
                 }
-            ) { Text("Update") }
+            ) { Text(strings.updateLabel) }
         }
     )
 }

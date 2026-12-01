@@ -21,10 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingBasket
@@ -98,8 +98,16 @@ import com.example.ui.theme.MonoLabelLargeBold
 import com.example.ui.theme.MonoTitleLargeBold
 import com.example.ui.theme.MonoTitleMediumBold
 import com.example.ui.theme.MonoTitleSmallBold
+import com.example.ui.theme.adaptiveBadgeBg
+import com.example.ui.theme.adaptiveBajarColor
+import com.example.ui.theme.adaptiveExpenseColor
+import com.example.ui.theme.adaptiveIncomeColor
+import com.example.ui.theme.adaptiveMealColor
 import com.example.ui.theme.bankAccentColors
 import com.example.util.DateUtils
+import com.example.util.LocalAppLanguage
+import com.example.util.LocalIsDarkTheme
+import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
 
 private val HeroGradientBrush = Brush.linearGradient(listOf(EmeraldDeep, EmeraldPrimary))
@@ -197,16 +205,20 @@ fun DashboardScreen(
     onOpenEntry: () -> Unit,
     onOpenMeals: () -> Unit,
     onOpenSheetsDialog: () -> Unit,
-    onSignOut: () -> Unit,
+    onOpenMenu: () -> Unit,
 ) {
+    val strings = rememberAppStrings()
+    val currentLanguage = LocalAppLanguage.current
+    val isDark = LocalIsDarkTheme.current
+
     var showBankDialog by remember { mutableStateOf(false) }
     var editingBank by remember { mutableStateOf<BankAccount?>(null) }
 
-    val totalBalanceFormatted = remember(bundle.totalBalanceAllBanks) {
+    val totalBalanceFormatted = remember(bundle.totalBalanceAllBanks, currentLanguage) {
         DateUtils.formatMoney(bundle.totalBalanceAllBanks)
     }
 
-    val stats = remember(bundle.transactions, bundle.bajar, bundle.meals, selectedYearMonth) {
+    val stats = remember(bundle.transactions, bundle.bajar, bundle.meals, selectedYearMonth, currentLanguage, strings) {
         var income = 0.0
         var genExp = 0.0
         for (tx in bundle.transactions) {
@@ -241,15 +253,15 @@ fun DashboardScreen(
             formattedTotalExpense = DateUtils.formatMoney(totalExpense),
             formattedNet = DateUtils.formatMoney(net, showSign = true),
             formattedTotalMeals = DateUtils.formatMealCount(mealsSum),
-            formattedMealRate = if (mealsSum > 0.0) DateUtils.formatMoney(mealRate) else "৳ 0",
-            mealSubLabel = "$mealCount meal days • $bajarCount bajar trips",
+            formattedMealRate = if (mealsSum > 0.0) DateUtils.formatMoney(mealRate) else DateUtils.formatMoney(0.0),
+            mealSubLabel = "$mealCount ${strings.mealDaysUnit} • $bajarCount ${strings.bajarTripsUnit}",
             incomeProgress = (income / denominator).toFloat().coerceIn(0f, 1f),
             generalExpenseProgress = (genExp / denominator).toFloat().coerceIn(0f, 1f),
             bajarExpenseProgress = (bajarExp / denominator).toFloat().coerceIn(0f, 1f),
         )
     }
 
-    val bankCardItems = remember(bundle.bankSummaries) {
+    val bankCardItems = remember(bundle.bankSummaries, currentLanguage) {
         bundle.bankSummaries.map { summary ->
             DashboardBankCardItem(
                 bank = summary.bank,
@@ -260,7 +272,7 @@ fun DashboardScreen(
         }
     }
 
-    val recentItems = remember(bundle.transactions, bundle.bajar, bundle.meals, bundle.transfers) {
+    val recentItems = remember(bundle.transactions, bundle.bajar, bundle.meals, bundle.transfers, currentLanguage, strings) {
         val list = ArrayList<RecentFeedItem>(18)
         bundle.transactions.take(6).forEach { tx ->
             val isInc = tx.type == TransactionType.INCOME.name
@@ -280,7 +292,7 @@ fun DashboardScreen(
         bundle.bajar.take(4).forEach { b ->
             list += RecentFeedItem.Bajar(
                 displayTitle = b.itemTitle,
-                displaySubtitle = "${DateUtils.epochDayToShortDate(b.dateEpochDay)} • Bajar • ${b.bankName}",
+                displaySubtitle = "${DateUtils.epochDayToShortDate(b.dateEpochDay)} • ${strings.tabBajar} • ${b.bankName}",
                 displayAmount = "-${DateUtils.formatMoney(b.amount)}",
                 epochDay = b.dateEpochDay,
                 createdMillis = b.createdAt.epochMillisFast,
@@ -290,9 +302,9 @@ fun DashboardScreen(
         bundle.meals.take(4).forEach { m ->
             val shortDate = DateUtils.epochDayToShortDate(m.dateEpochDay)
             list += RecentFeedItem.Meal(
-                displayTitle = "Daily Meal Count",
+                displayTitle = strings.dailyMealCount,
                 displaySubtitle = "$shortDate • B:${DateUtils.formatMealCount(m.breakfastCount)} • L:${DateUtils.formatMealCount(m.lunchCount)} • D:${DateUtils.formatMealCount(m.dinnerCount)}",
-                displayAmount = "${DateUtils.formatMealCount(m.totalMeals)} meals",
+                displayAmount = "${DateUtils.formatMealCount(m.totalMeals)} ${strings.mealsUnit}",
                 epochDay = m.dateEpochDay,
                 createdMillis = m.createdAt.epochMillisFast,
                 key = "meal_${m.id}"
@@ -306,7 +318,7 @@ fun DashboardScreen(
                 "$shortDate • ${tr.fromBankName} ➔ ${tr.toBankName}"
             }
             list += RecentFeedItem.Transfer(
-                displayTitle = "Inter Transfer",
+                displayTitle = strings.interTransfer,
                 displaySubtitle = sub,
                 displayAmount = DateUtils.formatMoney(tr.amount),
                 epochDay = tr.dateEpochDay,
@@ -347,6 +359,15 @@ fun DashboardScreen(
             .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 36.dp)
     ) {
         // Top Editorial Bar
+        val incomeTint = adaptiveIncomeColor(isDark)
+        val expenseTint = adaptiveExpenseColor(isDark)
+        val bajarTint = adaptiveBajarColor(isDark)
+        val mealTint = adaptiveMealColor(isDark)
+        val incomeBadgeBg = adaptiveBadgeBg(IncomeGreenBg, incomeTint, isDark)
+        val expenseBadgeBg = adaptiveBadgeBg(ExpenseCoralBg, expenseTint, isDark)
+        val bajarBadgeBg = adaptiveBadgeBg(BajarAmberBg, bajarTint, isDark)
+        val mealBadgeBg = adaptiveBadgeBg(MealTealBg, mealTint, isDark)
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -354,12 +375,12 @@ fun DashboardScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (!userName.isNullOrBlank()) "Hi, ${userName.substringBefore(" ")}" else "Nazmun Manager",
+                    text = if (!userName.isNullOrBlank()) "${strings.hiPrefix}, ${userName.substringBefore(" ")}" else strings.appTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Your financial & meal command center",
+                    text = strings.dashboardSubtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = mutedColor
                 )
@@ -369,7 +390,7 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fastRoundedBg(
-                            if (hasSheetsConfigured) IncomeGreenBg else MaterialTheme.colorScheme.surfaceVariant,
+                            if (hasSheetsConfigured) incomeBadgeBg else MaterialTheme.colorScheme.surfaceVariant,
                             cornerRadiusDp = 12.dp
                         )
                         .clickable(
@@ -383,26 +404,26 @@ fun DashboardScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.TableChart,
-                        contentDescription = "Google Sheets Sync",
-                        tint = if (hasSheetsConfigured) IncomeGreen else mutedColor,
+                        contentDescription = strings.googleSheetsBackup,
+                        tint = if (hasSheetsConfigured) incomeTint else mutedColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     FastText(
-                        text = "Sheets",
+                        text = strings.sheetsShort,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (hasSheetsConfigured) IncomeGreen else mutedColor
+                        color = if (hasSheetsConfigured) incomeTint else mutedColor
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 IconButton(
-                    onClick = onSignOut,
-                    modifier = Modifier.testTag("sign_out_button")
+                    onClick = onOpenMenu,
+                    modifier = Modifier.testTag("open_navigation_menu_button")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = "Sign out",
-                        tint = mutedColor
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = strings.menuTitle,
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -451,7 +472,7 @@ fun DashboardScreen(
                             .padding(end = 10.dp)
                     ) {
                         FastText(
-                            text = "Total Balance Across ${bundle.banks.size} Bank(s)",
+                            text = "${strings.totalBalanceBanks} ${bundle.banks.size} ${strings.banksUnit}",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -475,7 +496,7 @@ fun DashboardScreen(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Entry")
+                        Text(strings.navEntry)
                     }
                 }
 
@@ -484,17 +505,17 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HeroStatPill(
-                        label = "Month Income",
+                        label = strings.monthIncome,
                         value = stats.formattedIncome,
                         modifier = Modifier.weight(1f)
                     )
                     HeroStatPill(
-                        label = "Month Expenses",
+                        label = strings.monthExpenses,
                         value = stats.formattedTotalExpense,
                         modifier = Modifier.weight(1f)
                     )
                     HeroStatPill(
-                        label = "Net",
+                        label = strings.netLabel,
                         value = stats.formattedNet,
                         modifier = Modifier.weight(1f)
                     )
@@ -510,7 +531,7 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Banks & Wallets",
+                    text = strings.banksAndWallets,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -523,7 +544,7 @@ fun DashboardScreen(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Bank")
+                    Text(strings.addBank)
                 }
             }
 
@@ -554,9 +575,9 @@ fun DashboardScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        FastText("Add your first Bank or Wallet", MaterialTheme.typography.titleSmall, onSurfaceColor)
+                        FastText(strings.addFirstBankTitle, MaterialTheme.typography.titleSmall, onSurfaceColor)
                         FastText(
-                            "Create Cash, bKash, Nagad, or Bank accounts to auto-track balances.",
+                            strings.addFirstBankDesc,
                             MaterialTheme.typography.bodySmall,
                             mutedColor
                         )
@@ -598,41 +619,41 @@ fun DashboardScreen(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .fastBgRect(ExpenseCoralBg, cardMetrics.corner12),
+                        .fastBgRect(expenseBadgeBg, cardMetrics.corner12),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PieChart,
                         contentDescription = null,
-                        tint = ExpenseCoral,
+                        tint = expenseTint,
                         modifier = Modifier.size(18.dp)
                     )
                 }
                 FastText(
-                    text = "Monthly Expense Breakdown",
+                    text = strings.monthlyExpenseBreakdown,
                     style = MaterialTheme.typography.titleMedium,
                     color = onSurfaceColor
                 )
             }
             BreakdownProgressRow(
-                label = "General Expenses",
+                label = strings.generalExpenses,
                 formattedAmount = stats.formattedGeneralExpense,
                 progress = stats.generalExpenseProgress,
-                color = ExpenseCoral,
+                color = expenseTint,
                 labelColor = onSurfaceColor
             )
             BreakdownProgressRow(
-                label = "Bajar Expenses",
+                label = strings.bajarExpenses,
                 formattedAmount = stats.formattedBajarExpense,
                 progress = stats.bajarExpenseProgress,
-                color = BajarAmber,
+                color = bajarTint,
                 labelColor = onSurfaceColor
             )
             BreakdownProgressRow(
-                label = "Income Received",
+                label = strings.incomeReceived,
                 formattedAmount = stats.formattedIncome,
                 progress = stats.incomeProgress,
-                color = IncomeGreen,
+                color = incomeTint,
                 labelColor = onSurfaceColor
             )
         }
@@ -661,19 +682,19 @@ fun DashboardScreen(
                     Box(
                         modifier = Modifier
                             .size(38.dp)
-                            .fastBgRect(MealTealBg, cardMetrics.corner12),
+                            .fastBgRect(mealBadgeBg, cardMetrics.corner12),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = MealTeal)
+                        Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = mealTint)
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
-                        FastText("Meal & Bajar Hishab", MaterialTheme.typography.titleMedium, onSurfaceColor)
+                        FastText(strings.mealAndBajarHishab, MaterialTheme.typography.titleMedium, onSurfaceColor)
                         FastText(stats.mealSubLabel, MaterialTheme.typography.bodySmall, mutedColor)
                     }
                 }
                 TextButton(onClick = onOpenMeals) {
-                    Text("View All")
+                    Text(strings.viewAll)
                 }
             }
 
@@ -682,26 +703,26 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MiniMetricTile(
-                    label = "Total Meals",
+                    label = strings.totalMeals,
                     value = stats.formattedTotalMeals,
-                    accentColor = MealTeal,
-                    bgColor = MealTealBg,
+                    accentColor = mealTint,
+                    bgColor = mealBadgeBg,
                     metrics = cardMetrics,
                     modifier = Modifier.weight(1f)
                 )
                 MiniMetricTile(
-                    label = "Bajar Cost",
+                    label = strings.bajarCost,
                     value = stats.formattedBajarExpense,
-                    accentColor = BajarAmber,
-                    bgColor = BajarAmberBg,
+                    accentColor = bajarTint,
+                    bgColor = bajarBadgeBg,
                     metrics = cardMetrics,
                     modifier = Modifier.weight(1f)
                 )
                 MiniMetricTile(
-                    label = "Meal Rate",
+                    label = strings.mealRate,
                     value = stats.formattedMealRate,
-                    accentColor = EmeraldPrimary,
-                    bgColor = IncomeGreenBg,
+                    accentColor = incomeTint,
+                    bgColor = incomeBadgeBg,
                     metrics = cardMetrics,
                     modifier = Modifier.weight(1f)
                 )
@@ -710,7 +731,7 @@ fun DashboardScreen(
 
         // Recent Activity Header
         Text(
-            text = "Recent Activity",
+            text = strings.recentActivity,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -723,10 +744,10 @@ fun DashboardScreen(
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                FastText("No entries yet", MaterialTheme.typography.titleMedium, onSurfaceColor)
+                FastText(strings.noEntriesYet, MaterialTheme.typography.titleMedium, onSurfaceColor)
                 Spacer(modifier = Modifier.height(4.dp))
                 FastText(
-                    "Tap Entry below to add your first Income, Expenses, Meal, or Bajar.",
+                    strings.noEntriesTip,
                     MaterialTheme.typography.bodySmall,
                     mutedColor
                 )
@@ -749,6 +770,14 @@ fun DashboardScreen(
                         borderColor = borderColor,
                         titleColor = onSurfaceColor,
                         mutedColor = mutedColor,
+                        incomeTint = incomeTint,
+                        expenseTint = expenseTint,
+                        bajarTint = bajarTint,
+                        mealTint = mealTint,
+                        incomeBg = incomeBadgeBg,
+                        expenseBg = expenseBadgeBg,
+                        bajarBg = bajarBadgeBg,
+                        mealBg = mealBadgeBg,
                         transferTint = primaryColor,
                         transferBg = transferBadgeBg
                     )
@@ -960,19 +989,27 @@ private fun RecentItemRow(
     borderColor: Color,
     titleColor: Color,
     mutedColor: Color,
+    incomeTint: Color,
+    expenseTint: Color,
+    bajarTint: Color,
+    mealTint: Color,
+    incomeBg: Color,
+    expenseBg: Color,
+    bajarBg: Color,
+    mealBg: Color,
     transferTint: Color,
     transferBg: Color,
 ) {
     val tint = when (item) {
-        is RecentFeedItem.Tx -> if (item.isIncome) IncomeGreen else ExpenseCoral
-        is RecentFeedItem.Bajar -> BajarAmber
-        is RecentFeedItem.Meal -> MealTeal
+        is RecentFeedItem.Tx -> if (item.isIncome) incomeTint else expenseTint
+        is RecentFeedItem.Bajar -> bajarTint
+        is RecentFeedItem.Meal -> mealTint
         is RecentFeedItem.Transfer -> transferTint
     }
     val bg = when (item) {
-        is RecentFeedItem.Tx -> if (item.isIncome) IncomeGreenBg else ExpenseCoralBg
-        is RecentFeedItem.Bajar -> BajarAmberBg
-        is RecentFeedItem.Meal -> MealTealBg
+        is RecentFeedItem.Tx -> if (item.isIncome) incomeBg else expenseBg
+        is RecentFeedItem.Bajar -> bajarBg
+        is RecentFeedItem.Meal -> mealBg
         is RecentFeedItem.Transfer -> transferBg
     }
 

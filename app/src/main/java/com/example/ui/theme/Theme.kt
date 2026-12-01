@@ -13,12 +13,19 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.InstantPressIndication
+import com.example.util.AppLanguage
+import com.example.util.DateUtils
+import com.example.util.LocalAppLanguage
+import com.example.util.LocalAppStrings
+import com.example.util.LocalIsDarkTheme
+import com.example.util.appStringsFor
 
 val LocalAppTextMeasurer = staticCompositionLocalOf<TextMeasurer?> { null }
 
@@ -87,8 +94,11 @@ private val AppShapes = Shapes(
 @Composable
 fun HisabKhataTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    language: AppLanguage = AppLanguage.ENGLISH_BD,
     content: @Composable () -> Unit,
 ) {
+    DateUtils.applyLanguageConfig(language)
+    val strings = remember(language) { appStringsFor(language) }
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val sharedTextMeasurer = rememberTextMeasurer(cacheSize = 128)
     MaterialTheme(
@@ -101,6 +111,9 @@ fun HisabKhataTheme(
             LocalRippleConfiguration provides null,
             LocalOverscrollConfiguration provides null,
             LocalAppTextMeasurer provides sharedTextMeasurer,
+            LocalIsDarkTheme provides darkTheme,
+            LocalAppLanguage provides language,
+            LocalAppStrings provides strings,
             content = content
         )
     }

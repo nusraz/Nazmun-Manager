@@ -13,9 +13,12 @@ import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
 import com.example.ui.components.SmoothVerticalScrollController
 import com.example.ui.components.filterSimilarCategories
+import com.example.util.AppConfig
+import com.example.util.AppLanguage
 import com.example.util.DateUtils
 import com.example.util.StatementBuilder
 import com.example.util.StatementEntryKind
+import com.example.util.appStringsFor
 import com.example.viewmodel.LedgerDataBundle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -835,5 +838,53 @@ class ExampleUnitTest {
         assertEquals(4000.0, statement.totalBankBalance, 0.01)
         assertEquals(-500.0, statement.unbankedNetAmount, 0.01)
         assertEquals(3500.0, statement.allTimeExpectedBalance, 0.01)
+    }
+
+    @Test
+    fun appVersion_matchesV32SingleSourceOfTruth() {
+        assertEquals("3.2", BuildConfig.VERSION_NAME)
+        assertEquals("V3.2", AppConfig.VERSION_LABEL)
+    }
+
+    @Test
+    fun languageSwitch_updatesCurrencySymbolCodeAndTranslationsAutomatically() {
+        try {
+            DateUtils.applyLanguageConfig(AppLanguage.ENGLISH_BD)
+            assertEquals("৳", DateUtils.currencySymbol)
+            assertEquals("BDT", DateUtils.pdfCurrencyCode)
+            assertTrue(DateUtils.formatMoney(1250.0).startsWith("৳"))
+
+            DateUtils.applyLanguageConfig(AppLanguage.ENGLISH_US)
+            assertEquals("$", DateUtils.currencySymbol)
+            assertEquals("USD", DateUtils.pdfCurrencyCode)
+            assertTrue(DateUtils.formatMoney(1250.0).startsWith("$"))
+
+            DateUtils.applyLanguageConfig(AppLanguage.ENGLISH_GB)
+            assertEquals("£", DateUtils.currencySymbol)
+            assertEquals("GBP", DateUtils.pdfCurrencyCode)
+            assertTrue(DateUtils.formatMoney(1250.0).startsWith("£"))
+
+            DateUtils.applyLanguageConfig(AppLanguage.HINDI)
+            assertEquals("₹", DateUtils.currencySymbol)
+            assertEquals("INR", DateUtils.pdfCurrencyCode)
+
+            DateUtils.applyLanguageConfig(AppLanguage.SPANISH)
+            assertEquals("€", DateUtils.currencySymbol)
+            assertEquals("EUR", DateUtils.pdfCurrencyCode)
+
+            AppLanguage.entries.forEach { lang ->
+                DateUtils.applyLanguageConfig(lang)
+                assertEquals(lang.currencySymbol, DateUtils.currencySymbol)
+                assertEquals(lang.pdfCurrencyCode, DateUtils.pdfCurrencyCode)
+                val strings = appStringsFor(lang)
+                assertTrue(strings.appTitle.isNotBlank())
+                assertTrue(strings.menuTitle.isNotBlank())
+                assertTrue(strings.signOutLabel.isNotBlank())
+                assertTrue(strings.darkModeLabel.isNotBlank())
+                assertTrue(strings.versionPrefix.isNotBlank())
+            }
+        } finally {
+            DateUtils.applyLanguageConfig(AppLanguage.ENGLISH_BD)
+        }
     }
 }

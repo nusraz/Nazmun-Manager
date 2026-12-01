@@ -93,6 +93,8 @@ import com.example.model.BankSummary
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.bankAccentColors
 import com.example.util.DateUtils
+import com.example.util.LocalAppLanguage
+import com.example.util.rememberAppStrings
 
 @Composable
 fun MonthSelectorBar(
@@ -214,12 +216,12 @@ fun DatePickerField(
                         showPicker = false
                     }
                 ) {
-                    Text("Select")
+                    Text(rememberAppStrings().selectLabel)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showPicker = false }) {
-                    Text("Cancel")
+                    Text(rememberAppStrings().cancelLabel)
                 }
             }
         ) {
@@ -253,6 +255,7 @@ fun BankSelectorStrip(
     onAddNewBank: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = rememberAppStrings()
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -261,7 +264,7 @@ fun BankSelectorStrip(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Select Bank / Wallet",
+                    text = strings.selectBankWallet,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -283,7 +286,7 @@ fun BankSelectorStrip(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("New Bank")
+                Text(strings.newBank)
             }
         }
 
@@ -389,6 +392,8 @@ fun AddEditBankDialog(
     onDismiss: () -> Unit,
     onSave: (name: String, type: BankAccountType, openingBalance: Double, colorKey: String) -> Unit,
 ) {
+    val strings = rememberAppStrings()
+    val currentLanguage = LocalAppLanguage.current
     var name by remember { mutableStateOf(initialBank?.name ?: "") }
     var selectedType by remember {
         mutableStateOf(
@@ -410,7 +415,7 @@ fun AddEditBankDialog(
         maxWidth = 500.dp,
         title = {
             Text(
-                text = if (initialBank == null) "Create Bank / Wallet" else "Edit Bank / Wallet",
+                text = if (initialBank == null) strings.addBank else "${strings.editLabel} Bank / Wallet",
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -443,7 +448,7 @@ fun AddEditBankDialog(
             OutlinedTextField(
                 value = balanceText,
                 onValueChange = { balanceText = it },
-                label = { Text("Opening Balance (৳)") },
+                label = { Text("Opening Balance (${currentLanguage.currencySymbol})") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier
@@ -485,7 +490,7 @@ fun AddEditBankDialog(
         },
         buttons = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(strings.cancelLabel)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
@@ -501,7 +506,7 @@ fun AddEditBankDialog(
                 },
                 modifier = Modifier.testTag("save_bank_button")
             ) {
-                Text(if (initialBank == null) "Create" else "Update")
+                Text(if (initialBank == null) strings.createLabel else strings.updateLabel)
             }
         }
     )
@@ -518,6 +523,7 @@ fun GoogleSheetsSyncDialog(
     onExportCsv: () -> Unit,
 ) {
     val context = LocalContext.current
+    val strings = rememberAppStrings()
     var urlInput by remember(config.webAppUrl) { mutableStateOf(config.webAppUrl) }
     var autoSync by remember(config.autoSyncEnabled) { mutableStateOf(config.autoSyncEnabled) }
 
@@ -532,7 +538,7 @@ fun GoogleSheetsSyncDialog(
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Google Sheets Backup", style = MaterialTheme.typography.titleLarge)
+                Text(strings.googleSheetsBackup, style = MaterialTheme.typography.titleLarge)
             }
         },
         content = {
@@ -651,7 +657,7 @@ fun GoogleSheetsSyncDialog(
                     onDismiss()
                 }
             ) {
-                Text("Done")
+                Text(strings.doneLabel)
             }
         }
     )

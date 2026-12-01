@@ -55,10 +55,16 @@ import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.IncomeGreenBg
 import com.example.ui.theme.MonoTitleMediumBold
 import com.example.ui.theme.MonoTitleSmallBold
+import com.example.ui.theme.adaptiveBadgeBg
+import com.example.ui.theme.adaptiveBajarColor
+import com.example.ui.theme.adaptiveExpenseColor
+import com.example.ui.theme.adaptiveIncomeColor
 import com.example.util.CategoryBreakdownItem
 import com.example.util.DateUtils
+import com.example.util.LocalIsDarkTheme
 import com.example.util.StatementEntryKind
 import com.example.util.StatementLedgerRow
+import com.example.util.rememberAppStrings
 
 @Composable
 fun OutflowCategoryCard(
@@ -66,16 +72,17 @@ fun OutflowCategoryCard(
     onClick: () -> Unit,
     metrics: FastCardMetrics = rememberFastCardMetrics(),
 ) {
+    val isDark = LocalIsDarkTheme.current
     val isBajar = !item.isIncome && item.category == "Bajar (Grocery)"
     val accent = when {
-        item.isIncome -> IncomeGreen
-        isBajar -> BajarAmber
-        else -> ExpenseCoral
+        item.isIncome -> adaptiveIncomeColor(isDark)
+        isBajar -> adaptiveBajarColor(isDark)
+        else -> adaptiveExpenseColor(isDark)
     }
     val trackBg = when {
-        item.isIncome -> IncomeGreenBg
-        isBajar -> BajarAmberBg
-        else -> ExpenseCoralBg
+        item.isIncome -> adaptiveBadgeBg(IncomeGreenBg, accent, isDark)
+        isBajar -> adaptiveBadgeBg(BajarAmberBg, accent, isDark)
+        else -> adaptiveBadgeBg(ExpenseCoralBg, accent, isDark)
     }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
@@ -156,16 +163,18 @@ fun CategoryDetailsBottomSheet(
     periodTitle: String,
     onDismiss: () -> Unit,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val strings = rememberAppStrings()
     val isBajar = !item.isIncome && item.category == "Bajar (Grocery)"
     val accent = when {
-        item.isIncome -> IncomeGreen
-        isBajar -> BajarAmber
-        else -> ExpenseCoral
+        item.isIncome -> adaptiveIncomeColor(isDark)
+        isBajar -> adaptiveBajarColor(isDark)
+        else -> adaptiveExpenseColor(isDark)
     }
     val badgeBg = when {
-        item.isIncome -> IncomeGreenBg
-        isBajar -> BajarAmberBg
-        else -> ExpenseCoralBg
+        item.isIncome -> adaptiveBadgeBg(IncomeGreenBg, accent, isDark)
+        isBajar -> adaptiveBadgeBg(BajarAmberBg, accent, isDark)
+        else -> adaptiveBadgeBg(ExpenseCoralBg, accent, isDark)
     }
     val sheetShape = RoundedCornerShape(24.dp)
 
@@ -331,7 +340,7 @@ fun CategoryDetailsBottomSheet(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("category_details_bottom_close_button")
                         ) {
-                            Text("Close")
+                            Text(strings.closeLabel)
                         }
                     }
                 }
@@ -345,17 +354,18 @@ private fun CategoryDetailEntryRow(
     row: StatementLedgerRow,
     metrics: FastCardMetrics,
 ) {
+    val isDark = LocalIsDarkTheme.current
     val isIncome = row.kind == StatementEntryKind.INCOME
     val isBajar = row.kind == StatementEntryKind.BAJAR
     val accent = when {
-        isIncome -> IncomeGreen
-        isBajar -> BajarAmber
-        else -> ExpenseCoral
+        isIncome -> adaptiveIncomeColor(isDark)
+        isBajar -> adaptiveBajarColor(isDark)
+        else -> adaptiveExpenseColor(isDark)
     }
     val bg = when {
-        isIncome -> IncomeGreenBg
-        isBajar -> BajarAmberBg
-        else -> ExpenseCoralBg
+        isIncome -> adaptiveBadgeBg(IncomeGreenBg, accent, isDark)
+        isBajar -> adaptiveBadgeBg(BajarAmberBg, accent, isDark)
+        else -> adaptiveBadgeBg(ExpenseCoralBg, accent, isDark)
     }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant

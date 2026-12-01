@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.example.util.rememberAppStrings
 import kotlinx.coroutines.delay
 
 internal fun filterSimilarCategories(categories: List<String>, query: String): List<String> {
@@ -126,6 +127,7 @@ fun CategorySelectorSection(
     onAddNewCategory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = rememberAppStrings()
     val titleColor = MaterialTheme.colorScheme.onSurface
     val focusManager = LocalFocusManager.current
     var expanded by remember { mutableStateOf(false) }
@@ -155,7 +157,7 @@ fun CategorySelectorSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             FastText(
-                text = "Category",
+                text = strings.categoryLabel,
                 style = MaterialTheme.typography.titleSmall,
                 color = titleColor
             )
@@ -174,7 +176,7 @@ fun CategorySelectorSection(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Add New", style = MaterialTheme.typography.labelLarge)
+                Text(strings.addNewCategory, style = MaterialTheme.typography.labelLarge)
             }
         }
 
@@ -200,7 +202,7 @@ fun CategorySelectorSection(
                     searchQuery = text
                     if (!expanded) expanded = true
                 },
-                label = { Text("Category") },
+                label = { Text(strings.categoryLabel) },
                 placeholder = {
                     Text(
                         if (selectedCategory.isNotBlank()) "Search ($selectedCategory)"
@@ -380,14 +382,14 @@ fun AddCategoryDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("cancel_add_category_button")
             ) {
-                Text("Cancel")
+                Text(rememberAppStrings().cancelLabel)
             }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
                 onClick = submit,
                 modifier = Modifier.testTag("confirm_add_category_button")
             ) {
-                Text("Add Category")
+                Text(rememberAppStrings().addNewCategory)
             }
         }
     )

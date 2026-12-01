@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,9 +41,11 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.Scaffold
@@ -52,6 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,12 +92,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AppPreferencesRepository
+import com.example.data.AppSettings
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.LedgerRepository
 import com.example.model.TransactionType
 import com.example.model.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.AppNavigationDrawerContent
 import com.example.ui.components.GoogleSheetsSyncDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.EntryScreen
@@ -102,8 +109,11 @@ import com.example.ui.screens.MealBajarScreen
 import com.example.ui.screens.ModifyScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.theme.HisabKhataTheme
+import com.example.util.AppLanguage
+import com.example.util.AppStrings
 import com.example.util.DateUtils
 import com.example.util.ReportExporter
+import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
 import com.example.viewmodel.LedgerViewModel
 import com.google.firebase.Firebase
@@ -131,20 +141,49 @@ private val APP_DESTINATIONS = listOf(
     NavDestination("reports", "Reports", Icons.Rounded.Assessment, Icons.Outlined.Assessment),
 )
 
+private fun localizedNavLabel(route: String, strings: AppStrings): String = when (route) {
+    "dashboard" -> strings.navHome
+    "entry" -> strings.navEntry
+    "meals" -> strings.navMeal
+    "modify" -> strings.navModify
+    "reports" -> strings.navReports
+    else -> route
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            HisabKhataTheme {
-                AppContent()
+            val context = LocalContext.current
+            val prefsRepo = remember(context) { AppPreferencesRepository(context) }
+            val appSettings by prefsRepo.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
+            val systemDark = isSystemInDarkTheme()
+            val effectiveDark = appSettings.isDarkTheme ?: systemDark
+            val scope = rememberCoroutineScope()
+
+            HisabKhataTheme(
+                darkTheme = effectiveDark,
+                language = appSettings.language
+            ) {
+                AppContent(
+                    isDarkTheme = effectiveDark,
+                    currentLanguage = appSettings.language,
+                    onToggleDarkTheme = { dark -> scope.launch { prefsRepo.setDarkTheme(dark) } },
+                    onSelectLanguage = { lang -> scope.launch { prefsRepo.setLanguage(lang) } }
+                )
             }
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    isDarkTheme: Boolean,
+    currentLanguage: AppLanguage,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
+) {
     val context = LocalContext.current
     var isAuthReady by remember { mutableStateOf(false) }
     var currentUser by remember { mutableStateOf<FirebaseUser?>(null) }
@@ -188,12 +227,22 @@ fun AppContent() {
     } else {
         val user = currentUser
         if (user == null) {
-            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+            AuthScreen(
+                isDarkTheme = isDarkTheme,
+                currentLanguage = currentLanguage,
+                onToggleDarkTheme = onToggleDarkTheme,
+                onSelectLanguage = onSelectLanguage,
+                onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            )
         } else {
             key(user.uid) {
                 HisabKhataMain(
                     currentUserId = user.uid,
                     userName = user.displayName ?: user.email,
+                    isDarkTheme = isDarkTheme,
+                    currentLanguage = currentLanguage,
+                    onToggleDarkTheme = onToggleDarkTheme,
+                    onSelectLanguage = onSelectLanguage,
                     onSignedOut = { currentUser = null }
                 )
             }
@@ -205,6 +254,10 @@ fun AppContent() {
 private fun HisabKhataMain(
     currentUserId: String,
     userName: String?,
+    isDarkTheme: Boolean,
+    currentLanguage: AppLanguage,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -267,6 +320,18 @@ private fun HisabKhataMain(
     var pendingEntryTab by remember { mutableStateOf(EntryTab.INCOME_EXPENSE) }
     var entryTabNonce by remember { mutableIntStateOf(0) }
     var showSheetsDialog by remember { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    val onOpenSheetsDialog = remember { { showSheetsDialog = true } }
+    val onSignOut = remember(credentialManagerProvider, scope, onSignedOut) {
+        { signOutUser(credentialManagerProvider.value, scope, onSignedOut) }
+    }
+    val onOpenNavigationMenu = remember(drawerState, scope) {
+        {
+            scope.launch { drawerState.open() }
+            Unit
+        }
+    }
 
     val navigateTo: (String) -> Unit = remember {
         { route ->
@@ -277,25 +342,45 @@ private fun HisabKhataMain(
 
     TabBackHandler(
         currentRouteState = currentRouteState,
-        blockedByDialog = showSheetsDialog,
+        blockedByDialog = showSheetsDialog || drawerState.isOpen,
         onBackToDashboard = { currentRouteState.value = "dashboard" }
     )
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+    BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
+    }
 
-        Scaffold(
-            snackbarHost = { InstantSnackbarHost(snackbarHostState) },
-            contentWindowInsets = WindowInsets.safeDrawing,
-            bottomBar = {
-                if (!useRail) {
-                    AppBottomBar(
-                        currentRouteState = currentRouteState,
-                        onNavigate = navigateTo
-                    )
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = {
+            AppNavigationDrawerContent(
+                userName = userName,
+                isDarkTheme = isDarkTheme,
+                currentLanguage = currentLanguage,
+                onToggleDarkTheme = onToggleDarkTheme,
+                onSelectLanguage = onSelectLanguage,
+                onOpenSheetsSync = onOpenSheetsDialog,
+                onSignOut = onSignOut,
+                onCloseDrawer = { scope.launch { drawerState.close() } }
+            )
+        }
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
+
+            Scaffold(
+                snackbarHost = { InstantSnackbarHost(snackbarHostState) },
+                contentWindowInsets = WindowInsets.safeDrawing,
+                bottomBar = {
+                    if (!useRail) {
+                        AppBottomBar(
+                            currentRouteState = currentRouteState,
+                            onNavigate = navigateTo
+                        )
+                    }
                 }
-            }
-        ) { innerPadding ->
+            ) { innerPadding ->
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -388,10 +473,6 @@ private fun HisabKhataMain(
                                         navigateTo("entry")
                                     }
                                 }
-                                val onOpenSheetsDialog = remember { { showSheetsDialog = true } }
-                                val onSignOut = remember(credentialManagerProvider, scope, onSignedOut) {
-                                    { signOutUser(credentialManagerProvider.value, scope, onSignedOut) }
-                                }
                                 val onSaveTx = remember(viewModel) {
                                     { type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount?, note: String?, day: Long, done: () -> Unit ->
                                         viewModel.addTransaction(type, amt, cat, bank, note, day, done)
@@ -473,7 +554,7 @@ private fun HisabKhataMain(
                                                 onOpenEntry = onOpenEntry,
                                                 onOpenMeals = onOpenMeals,
                                                 onOpenSheetsDialog = onOpenSheetsDialog,
-                                                onSignOut = onSignOut
+                                                onOpenMenu = onOpenNavigationMenu
                                             )
                                         }
 
@@ -589,6 +670,7 @@ private fun HisabKhataMain(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -667,8 +749,10 @@ private fun AppBottomBar(
                     .height(72.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val strings = rememberAppStrings()
                 APP_DESTINATIONS.forEach { dest ->
                     val selected = currentRoute == dest.route
+                    val localizedLabel = localizedNavLabel(dest.route, strings)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -697,13 +781,13 @@ private fun AppBottomBar(
                         ) {
                             Icon(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
+                                contentDescription = localizedLabel,
                                 tint = if (selected) activeIconColor else inactiveIconColor
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         FastText(
-                            text = dest.label,
+                            text = localizedLabel,
                             style = if (selected) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle,
                             color = if (selected) activeLabelColor else inactiveIconColor,
                             maxLines = 1,
@@ -744,8 +828,10 @@ private fun AppNavRail(
                     .windowInsetsPadding(NavigationRailDefaults.windowInsets)
                     .padding(vertical = 12.dp)
             ) {
+                val strings = rememberAppStrings()
                 APP_DESTINATIONS.forEach { dest ->
                     val selected = currentRoute == dest.route
+                    val localizedLabel = localizedNavLabel(dest.route, strings)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -775,13 +861,13 @@ private fun AppNavRail(
                         ) {
                             Icon(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
+                                contentDescription = localizedLabel,
                                 tint = if (selected) activeIconColor else inactiveIconColor
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         FastText(
-                            text = dest.label,
+                            text = localizedLabel,
                             style = if (selected) labelStyle.copy(fontWeight = FontWeight.SemiBold) else labelStyle,
                             color = if (selected) activeLabelColor else inactiveIconColor,
                             maxLines = 1,

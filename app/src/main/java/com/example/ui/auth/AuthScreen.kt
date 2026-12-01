@@ -2,8 +2,10 @@ package com.example.ui.auth
 
 import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +36,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +48,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,19 +58,31 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.withFrameNanos
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.lifecycleScope
+import com.example.ui.components.LanguagePickerDialog
+import com.example.ui.theme.JetBrainsMono
+import com.example.util.AppConfig
+import com.example.util.AppLanguage
+import com.example.util.rememberAppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AuthScreen(onAuthSuccess: () -> Unit) {
+fun AuthScreen(
+    isDarkTheme: Boolean = false,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH_BD,
+    onToggleDarkTheme: (Boolean) -> Unit = {},
+    onSelectLanguage: (AppLanguage) -> Unit = {},
+    onAuthSuccess: () -> Unit,
+) {
     val context = LocalContext.current
+    val strings = rememberAppStrings()
     val activity = remember(context) { context.findActivity() }
     val composeScope = rememberCoroutineScope()
     val authScope = (activity as? ComponentActivity)?.lifecycleScope ?: composeScope
@@ -90,6 +109,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
     var isLoading by remember { mutableStateOf(false) }
     var isCheckingAuto by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -123,40 +143,100 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 .widthIn(max = 520.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Top utility controls (Language + Dark/Light switch)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(role = Role.Button) { showLanguageDialog = true }
+                            .testTag("login_language_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = strings.languageSettingLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "${currentLanguage.nativeName} • ${currentLanguage.currencySymbol}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                    ) {
+                        IconButton(
+                            onClick = { onToggleDarkTheme(!isDarkTheme) },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("login_theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (isDarkTheme) strings.lightModeLabel else strings.darkModeLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(50),
                 ) {
                     Text(
-                        text = "Personal Ledger & Meal Hishab",
+                        text = strings.authBadge,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "Nazmun Manager",
+                    text = strings.appTitle,
                     style = MaterialTheme.typography.displaySmall,
                     color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Income, Expenses, Multi-Bank Balances, Meal Count & Bajar — synced cleanly across devices.",
+                    text = strings.authSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 val loadedHero = heroBitmap
                 if (loadedHero != null) {
@@ -166,24 +246,25 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(190.dp)
+                            .height(180.dp)
                             .clip(RoundedCornerShape(24.dp))
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(190.dp)
+                            .height(180.dp)
                             .clip(RoundedCornerShape(24.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -192,18 +273,18 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     ) {
                         FeatureRow(
                             icon = Icons.Rounded.AccountBalance,
-                            title = "Multi-Bank Live Balances",
-                            subtitle = "Track Cash, bKash, Nagad & bank accounts on every entry"
+                            title = strings.authFeature1Title,
+                            subtitle = strings.authFeature1Desc
                         )
                         FeatureRow(
                             icon = Icons.Rounded.Restaurant,
-                            title = "Meal Count & Bajar Hishab",
-                            subtitle = "Separate daily meal tracking, bajar cost & auto meal rate"
+                            title = strings.authFeature2Title,
+                            subtitle = strings.authFeature2Desc
                         )
                         FeatureRow(
                             icon = Icons.Rounded.Assessment,
-                            title = "Day, Month, Year Reports + Sheets",
-                            subtitle = "Generate summaries, export CSV & sync to Google Sheets"
+                            title = strings.authFeature3Title,
+                            subtitle = strings.authFeature3Desc
                         )
                     }
                 }
@@ -212,7 +293,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 24.dp),
+                    .padding(top = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (errorMessage != null) {
@@ -270,7 +351,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             strokeWidth = 2.5.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(if (isCheckingAuto) "Checking session..." else "Signing in...")
+                        Text(if (isCheckingAuto) strings.checkingSession else strings.signingIn)
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.VerifiedUser,
@@ -279,13 +360,44 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Sign in with Google",
+                            text = strings.signInWithGoogle,
                             style = MaterialTheme.typography.titleSmall
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Text(
+                        text = "${strings.versionPrefix} ${AppConfig.VERSION_LABEL}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                            .testTag("login_version_text")
+                    )
+                }
             }
         }
+    }
+
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelectLanguage = { selected ->
+                onSelectLanguage(selected)
+                showLanguageDialog = false
+            },
+            onDismiss = { showLanguageDialog = false }
+        )
     }
 }
 

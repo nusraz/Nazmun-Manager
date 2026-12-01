@@ -82,7 +82,14 @@ import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MealTealBg
 import com.example.ui.theme.MonoTitleMediumBold
 import com.example.ui.theme.MonoTitleSmallBold
+import com.example.ui.theme.adaptiveBadgeBg
+import com.example.ui.theme.adaptiveBajarColor
+import com.example.ui.theme.adaptiveIncomeColor
+import com.example.ui.theme.adaptiveMealColor
 import com.example.util.DateUtils
+import com.example.util.LocalAppLanguage
+import com.example.util.LocalIsDarkTheme
+import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
 
 @Immutable
@@ -131,11 +138,21 @@ fun MealBajarScreen(
     onQuickAddMeal: () -> Unit,
     onQuickAddBajar: () -> Unit,
 ) {
+    val strings = rememberAppStrings()
+    val currentLanguage = LocalAppLanguage.current
+    val isDark = LocalIsDarkTheme.current
+    val mealTint = adaptiveMealColor(isDark)
+    val bajarTint = adaptiveBajarColor(isDark)
+    val incomeTint = adaptiveIncomeColor(isDark)
+    val mealBadgeBg = adaptiveBadgeBg(MealTealBg, mealTint, isDark)
+    val bajarBadgeBg = adaptiveBadgeBg(BajarAmberBg, bajarTint, isDark)
+    val incomeBadgeBg = adaptiveBadgeBg(IncomeGreenBg, incomeTint, isDark)
+
     var subTab by remember { mutableIntStateOf(0) } // 0 = Meals, 1 = Bajar
     var selectedMeal by remember { mutableStateOf<MealRowDisplay?>(null) }
     var selectedBajar by remember { mutableStateOf<BajarRowDisplay?>(null) }
 
-    val summary = remember(bundle.meals, bundle.bajar, selectedYearMonth) {
+    val summary = remember(bundle.meals, bundle.bajar, selectedYearMonth, currentLanguage, strings) {
         val mList = ArrayList<MealRowDisplay>()
         var mealsSum = 0.0
         var breakfastSum = 0.0
@@ -158,7 +175,7 @@ fun MealBajarScreen(
                         lunchLabel = lStr,
                         dinnerLabel = dStr,
                         detailLabel = "B: $bStr  •  L: $lStr  •  D: $dStr",
-                        totalLabel = "${DateUtils.formatMealCount(m.totalMeals)} meals",
+                        totalLabel = "${DateUtils.formatMealCount(m.totalMeals)} ${strings.mealsUnit}",
                         note = m.note?.trim()?.takeIf { it.isNotEmpty() }
                     )
                 )
@@ -189,11 +206,11 @@ fun MealBajarScreen(
             totalMealsLabel = DateUtils.formatMealCount(mealsSum),
             totalBajarCostLabel = DateUtils.formatMoney(bajarSum),
             mealRateLabel = DateUtils.formatMoney(mealRate),
-            breakfastLabel = "Breakfast: ${DateUtils.formatMealCount(breakfastSum)}",
-            lunchLabel = "Lunch: ${DateUtils.formatMealCount(lunchSum)}",
-            dinnerLabel = "Dinner: ${DateUtils.formatMealCount(dinnerSum)}",
-            mealsTabLabel = "Meal Counts (${mList.size})",
-            bajarTabLabel = "Bajar Expenses (${bList.size})",
+            breakfastLabel = "B: ${DateUtils.formatMealCount(breakfastSum)}",
+            lunchLabel = "L: ${DateUtils.formatMealCount(lunchSum)}",
+            dinnerLabel = "D: ${DateUtils.formatMealCount(dinnerSum)}",
+            mealsTabLabel = "${strings.mealCountsTab} (${mList.size})",
+            bajarTabLabel = "${strings.bajarExpensesTab} (${bList.size})",
         )
     }
     val monthMeals = summary.monthMeals
@@ -220,17 +237,17 @@ fun MealBajarScreen(
             .nestedScroll(smoothScroll)
     ) {
         item(key = "header", contentType = "header") {
-            val pillAccent = if (subTab == 0) MealTeal else BajarAmber
-            val pillBg = if (subTab == 0) MealTealBg else BajarAmberBg
+            val pillAccent = if (subTab == 0) mealTint else bajarTint
+            val pillBg = if (subTab == 0) mealBadgeBg else bajarBadgeBg
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    FastText("Meal & Bajar", MaterialTheme.typography.headlineMedium, titleColor)
+                    FastText(strings.mealAndBajarTitle, MaterialTheme.typography.headlineMedium, titleColor)
                     FastText(
-                        text = "Month-wise count, bajar cost & per-meal rate",
+                        text = strings.mealAndBajarSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = mutedColor
                     )
@@ -263,7 +280,7 @@ fun MealBajarScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             FastText(
-                                text = if (subTab == 0) "Meal" else "Bajar",
+                                text = if (subTab == 0) strings.tabMeal else strings.tabBajar,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = pillAccent
                             )
@@ -295,26 +312,26 @@ fun MealBajarScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SummaryBadge(
-                        label = "Total Meals",
+                        label = strings.totalMeals,
                         value = summary.totalMealsLabel,
-                        fg = MealTeal,
-                        bg = MealTealBg,
+                        fg = mealTint,
+                        bg = mealBadgeBg,
                         metrics = cardMetrics,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryBadge(
-                        label = "Bajar Cost",
+                        label = strings.bajarCost,
                         value = summary.totalBajarCostLabel,
-                        fg = BajarAmber,
-                        bg = BajarAmberBg,
+                        fg = bajarTint,
+                        bg = bajarBadgeBg,
                         metrics = cardMetrics,
                         modifier = Modifier.weight(1f)
                     )
                     SummaryBadge(
-                        label = "Meal Rate",
+                        label = strings.mealRate,
                         value = summary.mealRateLabel,
-                        fg = EmeraldPrimary,
-                        bg = IncomeGreenBg,
+                        fg = incomeTint,
+                        bg = incomeBadgeBg,
                         metrics = cardMetrics,
                         modifier = Modifier.weight(1f)
                     )
@@ -383,7 +400,7 @@ fun MealBajarScreen(
                                     badgeLeftPx = cardMetrics.badgeLeft14Px,
                                     badgeSize = cardMetrics.badgeSize44,
                                     badgeCorner = cardMetrics.corner12,
-                                    badgeBg = MealTealBg,
+                                    badgeBg = mealBadgeBg,
                                     painter = mealPainter,
                                     iconSize = cardMetrics.iconSize24,
                                     iconFilter = MealColorFilter
@@ -415,7 +432,7 @@ fun MealBajarScreen(
                                 FastText(
                                     text = "Note: ${meal.note}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MealTeal
+                                    color = mealTint
                                 )
                             }
                         }
@@ -423,7 +440,7 @@ fun MealBajarScreen(
                         AutoFitAmountText(
                             text = meal.totalLabel,
                             style = MonoTitleSmallBold,
-                            color = MealTeal,
+                            color = mealTint,
                             minFontSize = 9.5.sp,
                             textAlign = TextAlign.End,
                             modifier = Modifier.widthIn(max = 112.dp)
@@ -452,7 +469,7 @@ fun MealBajarScreen(
                                     badgeLeftPx = cardMetrics.badgeLeft14Px,
                                     badgeSize = cardMetrics.badgeSize44,
                                     badgeCorner = cardMetrics.corner12,
-                                    badgeBg = BajarAmberBg,
+                                    badgeBg = bajarBadgeBg,
                                     painter = bajarPainter,
                                     iconSize = cardMetrics.iconSize24,
                                     iconFilter = BajarColorFilter
@@ -484,7 +501,7 @@ fun MealBajarScreen(
                                 FastText(
                                     text = "Note: ${bajar.note}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = BajarAmber
+                                    color = bajarTint
                                 )
                             }
                         }
@@ -492,7 +509,7 @@ fun MealBajarScreen(
                         AutoFitAmountText(
                             text = bajar.amountLabel,
                             style = MonoTitleSmallBold,
-                            color = BajarAmber,
+                            color = bajarTint,
                             minFontSize = 9.5.sp,
                             textAlign = TextAlign.End,
                             modifier = Modifier.widthIn(max = 118.dp)
@@ -531,7 +548,7 @@ fun MealBajarScreen(
                     MealCountMiniPill("Dinner", meal.dinnerLabel, Modifier.weight(1f))
                 }
                 Surface(
-                    color = MealTealBg,
+                    color = mealBadgeBg,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -542,8 +559,8 @@ fun MealBajarScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Total Meals", style = MaterialTheme.typography.labelLarge, color = MealTeal)
-                        Text(meal.totalLabel, style = MonoTitleSmallBold, color = MealTeal)
+                        Text(strings.totalMeals, style = MaterialTheme.typography.labelLarge, color = mealTint)
+                        Text(meal.totalLabel, style = MonoTitleSmallBold, color = mealTint)
                     }
                 }
                 Surface(
@@ -573,7 +590,7 @@ fun MealBajarScreen(
                     onClick = { selectedMeal = null },
                     modifier = Modifier.testTag("close_meal_details_button")
                 ) {
-                    Text("Close")
+                    Text(strings.closeLabel)
                 }
             }
         )
@@ -588,7 +605,7 @@ fun MealBajarScreen(
                     Icon(
                         imageVector = Icons.Rounded.ShoppingBasket,
                         contentDescription = null,
-                        tint = BajarAmber,
+                        tint = bajarTint,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -596,11 +613,11 @@ fun MealBajarScreen(
                 }
             },
             content = {
-                MealDetailLine("Items", bajar.title)
-                MealDetailLine("Date", bajar.dateLabel)
-                MealDetailLine("Account", bajar.bankName)
+                MealDetailLine(strings.bajarItems, bajar.title)
+                MealDetailLine(strings.entryDate, bajar.dateLabel)
+                MealDetailLine(strings.accountSection, bajar.bankName)
                 Surface(
-                    color = BajarAmberBg,
+                    color = bajarBadgeBg,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -611,8 +628,8 @@ fun MealBajarScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Amount", style = MaterialTheme.typography.labelLarge, color = BajarAmber)
-                        Text(bajar.amountLabel, style = MonoTitleSmallBold, color = BajarAmber)
+                        Text(strings.amountLabel, style = MaterialTheme.typography.labelLarge, color = bajarTint)
+                        Text(bajar.amountLabel, style = MonoTitleSmallBold, color = bajarTint)
                     }
                 }
                 Surface(
@@ -642,7 +659,7 @@ fun MealBajarScreen(
                     onClick = { selectedBajar = null },
                     modifier = Modifier.testTag("close_bajar_details_button")
                 ) {
-                    Text("Close")
+                    Text(strings.closeLabel)
                 }
             }
         )

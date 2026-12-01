@@ -659,10 +659,11 @@ object StatementBuilder {
 
     fun formatPdfAmount(amount: Double, showSign: Boolean = false): String {
         val formatted = DateUtils.formatGroupedNumber(amount, 2)
+        val code = DateUtils.pdfCurrencyCode
         return when {
-            amount < 0 && formatted != "0" -> "-Tk $formatted"
-            showSign && amount > 0 && formatted != "0" -> "+Tk $formatted"
-            else -> "Tk $formatted"
+            amount < 0 && formatted != "0" -> "-$code $formatted"
+            showSign && amount > 0 && formatted != "0" -> "+$code $formatted"
+            else -> "$code $formatted"
         }
     }
 

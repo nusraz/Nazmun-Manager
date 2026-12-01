@@ -19,6 +19,29 @@ object DateUtils {
     private val yearMonthCache = ConcurrentHashMap<Long, String>(128)
     private val yearMonthDisplayCache = ConcurrentHashMap<String, String>(64)
 
+    @Volatile
+    var currencySymbol: String = "৳"
+
+    @Volatile
+    var pdfCurrencyCode: String = "BDT"
+
+    @Volatile
+    var activeLocale: Locale = Locale.US
+
+    fun applyLanguageConfig(language: AppLanguage) {
+        val changed = currencySymbol != language.currencySymbol ||
+            pdfCurrencyCode != language.pdfCurrencyCode ||
+            activeLocale != language.locale
+        currencySymbol = language.currencySymbol
+        pdfCurrencyCode = language.pdfCurrencyCode
+        activeLocale = language.locale
+        if (changed) {
+            displayDateCache.clear()
+            shortDateCache.clear()
+            yearMonthDisplayCache.clear()
+        }
+    }
+
     private inline fun <K : Any, V : Any> cachedPut(cache: ConcurrentHashMap<K, V>, key: K, compute: () -> V): V {
         cache[key]?.let { return it }
         if (cache.size >= MAX_CACHE_ENTRIES) cache.clear()
@@ -31,23 +54,14 @@ object DateUtils {
         Calendar.getInstance(UTC_TZ)
     }
 
-    private val displayDateFmtLocal = ThreadLocal.withInitial {
-        SimpleDateFormat("dd MMM yyyy", Locale.US).apply { timeZone = UTC_TZ }
-    }
-
-    private val shortDateFmtLocal = ThreadLocal.withInitial {
-        SimpleDateFormat("dd MMM", Locale.US).apply { timeZone = UTC_TZ }
-    }
+    private fun newUtcFormatter(pattern: String, locale: Locale): SimpleDateFormat =
+        SimpleDateFormat(pattern, locale).apply { timeZone = UTC_TZ }
 
     private val isoDateFmtLocal = ThreadLocal.withInitial {
         SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
             timeZone = UTC_TZ
             isLenient = false
         }
-    }
-
-    private val monthYearFmtLocal = ThreadLocal.withInitial {
-        SimpleDateFormat("MMMM yyyy", Locale.US).apply { timeZone = UTC_TZ }
     }
 
     private val reusableDateLocal = ThreadLocal.withInitial { Date(0L) }
@@ -153,11 +167,11 @@ object DateUtils {
     }
 
     fun epochDayToDisplayDate(epochDay: Long): String = cachedPut(displayDateCache, epochDay) {
-        formatEpochDay(epochDay, displayDateFmtLocal.get()!!)
+        formatEpochDay(epochDay, newUtcFormatter("dd MMM yyyy", activeLocale))
     }
 
     fun epochDayToShortDate(epochDay: Long): String = cachedPut(shortDateCache, epochDay) {
-        formatEpochDay(epochDay, shortDateFmtLocal.get()!!)
+        formatEpochDay(epochDay, newUtcFormatter("dd MMM", activeLocale))
     }
 
     fun epochDayToIsoDate(epochDay: Long): String = cachedPut(isoDateCache, epochDay) {
@@ -198,7 +212,7 @@ object DateUtils {
             clear()
             set(y, m, 1)
         }
-        monthYearFmtLocal.get()!!.format(cal.time)
+        newUtcFormatter("MMMM yyyy", activeLocale).format(cal.time)
     }
 
     fun yearMonthStartEpochDay(yearMonth: String): Long {
@@ -211,10 +225,11 @@ object DateUtils {
 
     fun formatMoney(amount: Double, showSign: Boolean = false): String {
         val absFormatted = formatGroupedNumber(amount, 2)
+        val sym = currencySymbol
         return when {
-            amount < 0 && absFormatted != "0" -> "-৳ $absFormatted"
-            showSign && amount > 0 && absFormatted != "0" -> "+৳ $absFormatted"
-            else -> "৳ $absFormatted"
+            amount < 0 && absFormatted != "0" -> "-$sym $absFormatted"
+            showSign && amount > 0 && absFormatted != "0" -> "+$sym $absFormatted"
+            else -> "$sym $absFormatted"
         }
     }
 

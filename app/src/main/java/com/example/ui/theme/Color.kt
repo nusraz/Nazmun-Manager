@@ -58,3 +58,12 @@ fun bankAccentColors(key: String): Pair<Color, Color> = when (key) {
     "SLATE" -> Color(0xFF334155) to Color(0xFF475569)
     else -> Color(0xFF0B6E4F) to Color(0xFF12946B) // EMERALD
 }
+
+fun adaptiveBadgeBg(lightBg: Color, accent: Color, isDark: Boolean): Color =
+    if (isDark) accent.copy(alpha = 0.20f) else lightBg
+
+fun adaptiveIncomeColor(isDark: Boolean): Color = if (isDark) DarkEmeraldPrimary else IncomeGreen
+fun adaptiveExpenseColor(isDark: Boolean): Color = if (isDark) DarkErrorRed else ExpenseCoral
+fun adaptiveBajarColor(isDark: Boolean): Color = if (isDark) DarkSaffron else BajarAmber
+fun adaptiveMealColor(isDark: Boolean): Color = if (isDark) Color(0xFF56C2DF) else MealTeal
+

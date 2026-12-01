@@ -86,12 +86,19 @@ import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MonoTitleSmallBold
+import com.example.ui.theme.adaptiveBajarColor
+import com.example.ui.theme.adaptiveExpenseColor
+import com.example.ui.theme.adaptiveIncomeColor
+import com.example.ui.theme.adaptiveMealColor
 import com.example.util.CategoryBreakdownItem
 import com.example.util.DateUtils
 import com.example.util.FinancialStatementData
+import com.example.util.LocalAppLanguage
+import com.example.util.LocalIsDarkTheme
 import com.example.util.PdfStatementGenerator
 import com.example.util.ReportExporter
 import com.example.util.StatementBuilder
+import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -202,6 +209,9 @@ fun ReportsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val currentLanguage = LocalAppLanguage.current
+    val isDark = LocalIsDarkTheme.current
+    val strings = rememberAppStrings()
     var mode by remember { mutableStateOf(ReportPeriodMode.MONTH) }
     var categoryFilter by remember { mutableStateOf(ReportCategoryFilter.ALL) }
     var isGeneratingPdf by remember { mutableStateOf(false) }
@@ -214,7 +224,7 @@ fun ReportsScreen(
     val periodTitle = when (mode) {
         ReportPeriodMode.DAY -> DateUtils.epochDayToDisplayDate(selectedEpochDay)
         ReportPeriodMode.MONTH -> DateUtils.yearMonthToDisplay(selectedYearMonth)
-        ReportPeriodMode.YEAR -> "Year $selectedYear"
+        ReportPeriodMode.YEAR -> "${strings.modeYear} $selectedYear"
         ReportPeriodMode.RANGE -> if (effectiveStart == effectiveEnd) {
             DateUtils.epochDayToDisplayDate(effectiveStart)
         } else {
@@ -231,7 +241,8 @@ fun ReportsScreen(
         selectedYearMonth,
         selectedYear,
         effectiveStart,
-        effectiveEnd
+        effectiveEnd,
+        currentLanguage
     ) {
         computeReportState(
             bundle = bundle,
@@ -250,7 +261,7 @@ fun ReportsScreen(
     val filteredBajar = baseReport.filteredBajar
     val filteredMeals = baseReport.filteredMeals
     val filteredTransfers = baseReport.filteredTransfers
-    val statement = remember(baseReport, categoryFilter) {
+    val statement = remember(baseReport, categoryFilter, currentLanguage) {
         StatementBuilder.applyCategoryFilter(baseReport.statement, categoryFilter)
     }
     var cachedPdfForStatement by remember { mutableStateOf<Pair<FinancialStatementData, File>?>(null) }
@@ -318,6 +329,10 @@ fun ReportsScreen(
     val primarySoftBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
     val primarySoftBorder = primaryColor.copy(alpha = 0.25f)
     val countPillBg = MaterialTheme.colorScheme.surfaceVariant
+    val incomeColor = adaptiveIncomeColor(isDark)
+    val expenseColor = adaptiveExpenseColor(isDark)
+    val bajarColor = adaptiveBajarColor(isDark)
+    val mealColor = adaptiveMealColor(isDark)
     val cardMetrics = rememberFastCardMetrics()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -332,9 +347,9 @@ fun ReportsScreen(
         ) {
             item(key = "header", contentType = "header") {
                 Column {
-                    FastText("Reports & Statements", MaterialTheme.typography.headlineMedium, titleColor)
+                    FastText(strings.reportsTitle, MaterialTheme.typography.headlineMedium, titleColor)
                     FastText(
-                        text = "Day, Month, Year & Date Range PDF statements, CSV & backups",
+                        text = strings.reportsSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = mutedColor
                     )
@@ -345,7 +360,14 @@ fun ReportsScreen(
                 InstantSegmentedBar(
                     options = ReportPeriodMode.entries,
                     selected = mode,
-                    labelProvider = { it.label },
+                    labelProvider = {
+                        when (it) {
+                            ReportPeriodMode.DAY -> strings.modeDay
+                            ReportPeriodMode.MONTH -> strings.modeMonth
+                            ReportPeriodMode.YEAR -> strings.modeYear
+                            ReportPeriodMode.RANGE -> strings.modeRange
+                        }
+                    },
                     onSelect = { mode = it },
                     testTagProvider = { "report_mode_${it.name.lowercase()}" }
                 )
@@ -480,7 +502,7 @@ fun ReportsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         FastText(
-                            text = "Cashflow Visual — $periodTitle",
+                            text = "${strings.cashflowVisual} — $periodTitle",
                             style = MaterialTheme.typography.titleMedium,
                             color = titleColor
                         )
@@ -489,6 +511,9 @@ fun ReportsScreen(
                             income = statement.totalIncome,
                             generalExpense = statement.totalGeneralExpense,
                             bajarExpense = statement.totalBajarExpense,
+                            incomeBarColor = incomeColor,
+                            expenseBarColor = expenseColor,
+                            bajarBarColor = bajarColor,
                             gridColor = borderColor,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -499,9 +524,9 @@ fun ReportsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            ChartLegendDot("Income", IncomeGreen, titleColor, cardMetrics.corner6)
-                            ChartLegendDot("Expenses", ExpenseCoral, titleColor, cardMetrics.corner6)
-                            ChartLegendDot("Bajar", BajarAmber, titleColor, cardMetrics.corner6)
+                            ChartLegendDot(strings.filterIncome, incomeColor, titleColor, cardMetrics.corner6)
+                            ChartLegendDot(strings.filterExpenses, expenseColor, titleColor, cardMetrics.corner6)
+                            ChartLegendDot(strings.filterBajar, bajarColor, titleColor, cardMetrics.corner6)
                         }
                     }
                 }
@@ -518,13 +543,13 @@ fun ReportsScreen(
                 ) {
                     FastText(
                         text = when (categoryFilter) {
-                            ReportCategoryFilter.ALL -> "Statement Summary"
-                            ReportCategoryFilter.ENTRIES -> "Entries Summary"
-                            ReportCategoryFilter.INCOME -> "Income Summary"
-                            ReportCategoryFilter.KHOROCH -> "Expenses Summary"
-                            ReportCategoryFilter.LOAN -> "Loan Summary"
-                            ReportCategoryFilter.MEALS -> "Meal Summary"
-                            ReportCategoryFilter.INTER_TRANSFER -> "Inter Transfer Summary"
+                            ReportCategoryFilter.ALL -> strings.statementSummary
+                            ReportCategoryFilter.ENTRIES -> strings.statementSummary
+                            ReportCategoryFilter.INCOME -> strings.incomeEntries
+                            ReportCategoryFilter.KHOROCH -> strings.expensesEntries
+                            ReportCategoryFilter.LOAN -> strings.loanStatement
+                            ReportCategoryFilter.MEALS -> strings.mealStatement
+                            ReportCategoryFilter.INTER_TRANSFER -> strings.interTransferStatement
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = titleColor
@@ -532,77 +557,77 @@ fun ReportsScreen(
                     when (categoryFilter) {
                         ReportCategoryFilter.ALL,
                         ReportCategoryFilter.ENTRIES -> {
-                            ReportMetricLine("Total Income", statement.formattedIncome, IncomeGreen, mutedColor)
-                            ReportMetricLine("General Expenses", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
-                            ReportMetricLine("Bajar Expenses", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            ReportMetricLine(strings.totalIncome, statement.formattedIncome, incomeColor, mutedColor)
+                            ReportMetricLine(strings.generalExpenses, statement.formattedGeneralExpense, expenseColor, mutedColor)
+                            ReportMetricLine(strings.bajarExpenses, statement.formattedBajarExpense, bajarColor, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
-                                "Net Savings / Balance",
+                                strings.netSavingsBalance,
                                 DateUtils.formatMoney(statement.totalBankBalance),
-                                if (statement.totalBankBalance >= 0) IncomeGreen else ExpenseCoral,
+                                if (statement.totalBankBalance >= 0) incomeColor else expenseColor,
                                 mutedColor
                             )
                             ReportMetricLine(
-                                "Inter Transfer",
+                                strings.interTransfer,
                                 statement.formattedTotalTransfers,
                                 primaryColor,
                                 mutedColor
                             )
                             ReportMetricLine(
-                                "Available Loan Amount",
+                                strings.availableLoanAmount,
                                 statement.formattedAvailableLoanAmount,
-                                if (statement.availableLoanAmount >= 0) primaryColor else ExpenseCoral,
+                                if (statement.availableLoanAmount >= 0) primaryColor else expenseColor,
                                 mutedColor
                             )
                         }
                         ReportCategoryFilter.INCOME -> {
-                            ReportMetricLine("Total Income", statement.formattedIncome, IncomeGreen, mutedColor)
-                            ReportMetricLine("Income Entries", "${statement.ledgerRows.size} items", titleColor, mutedColor)
+                            ReportMetricLine(strings.totalIncome, statement.formattedIncome, incomeColor, mutedColor)
+                            ReportMetricLine(strings.incomeEntries, "${statement.ledgerRows.size} items", titleColor, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
-                                "All Bank Balance",
+                                strings.netSavingsBalance,
                                 DateUtils.formatMoney(statement.totalBankBalance),
                                 primaryColor,
                                 mutedColor
                             )
                         }
                         ReportCategoryFilter.KHOROCH -> {
-                            ReportMetricLine("General Expenses", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
-                            ReportMetricLine("Bajar Expenses", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            ReportMetricLine(strings.generalExpenses, statement.formattedGeneralExpense, expenseColor, mutedColor)
+                            ReportMetricLine(strings.bajarExpenses, statement.formattedBajarExpense, bajarColor, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
-                                "Total Expenses (Outflow)",
+                                strings.expensesEntries,
                                 DateUtils.formatMoney(statement.totalOutflow),
-                                ExpenseCoral,
+                                expenseColor,
                                 mutedColor
                             )
                         }
                         ReportCategoryFilter.LOAN -> {
-                            ReportMetricLine("Loan Income", statement.formattedIncome, IncomeGreen, mutedColor)
-                            ReportMetricLine("Loan Expenses", statement.formattedGeneralExpense, ExpenseCoral, mutedColor)
+                            ReportMetricLine("Loan ${strings.filterIncome}", statement.formattedIncome, incomeColor, mutedColor)
+                            ReportMetricLine("Loan ${strings.filterExpenses}", statement.formattedGeneralExpense, expenseColor, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
-                                "Available Loan Amount",
+                                strings.availableLoanAmount,
                                 statement.formattedAvailableLoanAmount,
-                                if (statement.availableLoanAmount >= 0) primaryColor else ExpenseCoral,
+                                if (statement.availableLoanAmount >= 0) primaryColor else expenseColor,
                                 mutedColor
                             )
                         }
                         ReportCategoryFilter.MEALS -> {
-                            ReportMetricLine("Bajar Expenses", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                            ReportMetricLine(strings.bajarExpenses, statement.formattedBajarExpense, bajarColor, mutedColor)
                         }
                         ReportCategoryFilter.INTER_TRANSFER -> {
-                            ReportMetricLine("Total Inter Transfers", statement.formattedTotalTransfers, primaryColor, mutedColor)
-                            ReportMetricLine("Transfer Count", "${statement.transferRows.size} transfers", titleColor, mutedColor)
+                            ReportMetricLine(strings.interTransfer, statement.formattedTotalTransfers, primaryColor, mutedColor)
+                            ReportMetricLine(strings.filterTransfers, "${statement.transferRows.size} items", titleColor, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
-                                "Original Available Balance",
+                                strings.netSavingsBalance,
                                 DateUtils.formatMoney(statement.totalBankBalance),
                                 primaryColor,
                                 mutedColor
                             )
                             FastText(
-                                text = "Inter-bank transfers move funds between accounts without counting as income or expenses.",
+                                text = strings.interTransferDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = mutedColor
                             )
@@ -612,9 +637,9 @@ fun ReportsScreen(
                         if (includeEntries) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         }
-                        ReportMetricLine("Total Meals", statement.formattedTotalMeals, MealTeal, mutedColor)
-                        ReportMetricLine("Meal Days", statement.formattedMealDays, MealTeal, mutedColor)
-                        ReportMetricLine("Calculated Meal Rate", statement.formattedMealRate, MealTeal, mutedColor)
+                        ReportMetricLine(strings.totalMeals, statement.formattedTotalMeals, mealColor, mutedColor)
+                        ReportMetricLine(strings.mealDaysLabel, statement.formattedMealDays, mealColor, mutedColor)
+                        ReportMetricLine(strings.calculatedMealRate, statement.formattedMealRate, mealColor, mutedColor)
                     }
                 }
             }
@@ -623,8 +648,8 @@ fun ReportsScreen(
             if (includeExpenses && statement.categoryBreakdowns.isNotEmpty()) {
                 item(key = "cat_header", contentType = "section_header") {
                     ReportSectionHeader(
-                        title = "Outflow by Category",
-                        countLabel = "${statement.categoryBreakdowns.size} categories",
+                        title = strings.outflowByCategory,
+                        countLabel = "${statement.categoryBreakdowns.size}",
                         titleColor = titleColor,
                         pillBg = countPillBg,
                         pillTextColor = mutedColor,
@@ -648,6 +673,8 @@ fun ReportsScreen(
                         ReportViewMoreButton(
                             expanded = showAllOutflowCategories,
                             remainingCount = remaining,
+                            viewMoreLabel = strings.viewMore,
+                            showLessLabel = strings.showLess,
                             bg = primarySoftBg,
                             border = primarySoftBorder,
                             tint = primaryColor,
@@ -664,8 +691,8 @@ fun ReportsScreen(
             if (includeIncomeCategories && statement.incomeCategoryBreakdowns.isNotEmpty()) {
                 item(key = "inflow_cat_header", contentType = "section_header") {
                     ReportSectionHeader(
-                        title = "Inflow by Category",
-                        countLabel = "${statement.incomeCategoryBreakdowns.size} categories",
+                        title = strings.inflowByCategory,
+                        countLabel = "${statement.incomeCategoryBreakdowns.size}",
                         titleColor = titleColor,
                         pillBg = countPillBg,
                         pillTextColor = mutedColor,
@@ -689,6 +716,8 @@ fun ReportsScreen(
                         ReportViewMoreButton(
                             expanded = showAllInflowCategories,
                             remainingCount = remaining,
+                            viewMoreLabel = strings.viewMore,
+                            showLessLabel = strings.showLess,
                             bg = primarySoftBg,
                             border = primarySoftBorder,
                             tint = primaryColor,
@@ -706,9 +735,9 @@ fun ReportsScreen(
                 item(key = "entries_header", contentType = "section_header") {
                     ReportSectionHeader(
                         title = when (categoryFilter) {
-                            ReportCategoryFilter.INCOME -> "Income Entries"
-                            ReportCategoryFilter.KHOROCH -> "Expenses Entries"
-                            else -> "Statement Entries"
+                            ReportCategoryFilter.INCOME -> strings.incomeEntries
+                            ReportCategoryFilter.KHOROCH -> strings.expensesEntries
+                            else -> strings.statementEntries
                         },
                         countLabel = "${statement.ledgerRows.size} items",
                         titleColor = titleColor,
@@ -735,6 +764,8 @@ fun ReportsScreen(
                             ReportViewMoreButton(
                                 expanded = showAllStatementEntries,
                                 remainingCount = statement.ledgerRows.size - 3,
+                                viewMoreLabel = strings.viewMore,
+                                showLessLabel = strings.showLess,
                                 bg = primarySoftBg,
                                 border = primarySoftBorder,
                                 tint = primaryColor,
@@ -752,8 +783,8 @@ fun ReportsScreen(
             if (includeMeals && (statement.meals.isNotEmpty() || categoryFilter == ReportCategoryFilter.MEALS)) {
                 item(key = "meals_header", contentType = "section_header") {
                     ReportSectionHeader(
-                        title = "Meal Statement",
-                        countLabel = "${statement.meals.size} days",
+                        title = strings.mealStatement,
+                        countLabel = "${statement.meals.size}",
                         titleColor = titleColor,
                         pillBg = countPillBg,
                         pillTextColor = mutedColor,
@@ -777,6 +808,8 @@ fun ReportsScreen(
                             ReportViewMoreButton(
                                 expanded = showAllMealEntries,
                                 remainingCount = statement.meals.size - 3,
+                                viewMoreLabel = strings.viewMore,
+                                showLessLabel = strings.showLess,
                                 bg = primarySoftBg,
                                 border = primarySoftBorder,
                                 tint = primaryColor,
@@ -794,7 +827,7 @@ fun ReportsScreen(
             if (includeLoanStatement) {
                 item(key = "loan_header", contentType = "section_header") {
                     ReportSectionHeader(
-                        title = "Loan Statement",
+                        title = strings.loanStatement,
                         countLabel = "${statement.loanRows.size} items",
                         titleColor = titleColor,
                         pillBg = countPillBg,
@@ -819,6 +852,8 @@ fun ReportsScreen(
                             ReportViewMoreButton(
                                 expanded = showAllLoanEntries,
                                 remainingCount = statement.loanRows.size - 3,
+                                viewMoreLabel = strings.viewMore,
+                                showLessLabel = strings.showLess,
                                 bg = primarySoftBg,
                                 border = primarySoftBorder,
                                 tint = primaryColor,
@@ -836,7 +871,7 @@ fun ReportsScreen(
             if (includeTransferStatement) {
                 item(key = "transfer_header", contentType = "section_header") {
                     ReportSectionHeader(
-                        title = "Inter Transfer Statement",
+                        title = strings.interTransferStatement,
                         countLabel = "${statement.transferRows.size} items",
                         titleColor = titleColor,
                         pillBg = countPillBg,
@@ -861,6 +896,8 @@ fun ReportsScreen(
                             ReportViewMoreButton(
                                 expanded = showAllTransferEntries,
                                 remainingCount = statement.transferRows.size - 3,
+                                viewMoreLabel = strings.viewMore,
+                                showLessLabel = strings.showLess,
                                 bg = primarySoftBg,
                                 border = primarySoftBorder,
                                 tint = primaryColor,
@@ -877,7 +914,7 @@ fun ReportsScreen(
             // Live Bank Balances Snapshot
             if (categoryFilter != ReportCategoryFilter.MEALS && statement.bankRows.isNotEmpty()) {
                 item(key = "banks_header", contentType = "section_header") {
-                    FastText("Current Bank Balances", MaterialTheme.typography.titleLarge, titleColor)
+                    FastText(strings.currentBankBalances, MaterialTheme.typography.titleLarge, titleColor)
                 }
                 items(
                     items = statement.bankRows,
@@ -914,7 +951,7 @@ fun ReportsScreen(
             // Secondary Export & Google Sheets Backup
             item(key = "other_exports", contentType = "exports") {
                 Column {
-                    FastText("Other Exports & Cloud Backup", MaterialTheme.typography.titleLarge, titleColor)
+                    FastText(strings.otherExportsBackup, MaterialTheme.typography.titleLarge, titleColor)
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -964,7 +1001,7 @@ fun ReportsScreen(
                         ) {
                             Icon(Icons.Rounded.TableChart, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            FastText("Export CSV", MaterialTheme.typography.labelLarge, primaryColor)
+                            FastText(strings.exportCsv, MaterialTheme.typography.labelLarge, primaryColor)
                         }
 
                         Row(
@@ -1016,7 +1053,7 @@ fun ReportsScreen(
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            FastText("Share Text", MaterialTheme.typography.labelLarge, primaryColor)
+                            FastText(strings.shareText, MaterialTheme.typography.labelLarge, primaryColor)
                         }
                     }
 
@@ -1039,7 +1076,7 @@ fun ReportsScreen(
                     ) {
                         Icon(Icons.Rounded.TableChart, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        FastText("Google Sheets Live Backup & Restore", MaterialTheme.typography.labelLarge, primaryColor)
+                        FastText(strings.googleSheetsBackupButton, MaterialTheme.typography.labelLarge, primaryColor)
                     }
                 }
             }
@@ -1078,6 +1115,9 @@ private fun ReportComparisonChart(
     income: Double,
     generalExpense: Double,
     bajarExpense: Double,
+    incomeBarColor: Color,
+    expenseBarColor: Color,
+    bajarBarColor: Color,
     gridColor: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -1101,7 +1141,7 @@ private fun ReportComparisonChart(
         val barH0 = maxOf(ratio0 * maxBarHeight, if (income > 0) 10f else 4f)
         val left0 = (slotWidth - barWidth) / 2f
         drawRoundRect(
-            color = IncomeGreen,
+            color = incomeBarColor,
             topLeft = Offset(left0, baseY - barH0),
             size = Size(barWidth, barH0),
             cornerRadius = corner
@@ -1111,7 +1151,7 @@ private fun ReportComparisonChart(
         val barH1 = maxOf(ratio1 * maxBarHeight, if (generalExpense > 0) 10f else 4f)
         val left1 = slotWidth + (slotWidth - barWidth) / 2f
         drawRoundRect(
-            color = ExpenseCoral,
+            color = expenseBarColor,
             topLeft = Offset(left1, baseY - barH1),
             size = Size(barWidth, barH1),
             cornerRadius = corner
@@ -1121,7 +1161,7 @@ private fun ReportComparisonChart(
         val barH2 = maxOf(ratio2 * maxBarHeight, if (bajarExpense > 0) 10f else 4f)
         val left2 = slotWidth * 2f + (slotWidth - barWidth) / 2f
         drawRoundRect(
-            color = BajarAmber,
+            color = bajarBarColor,
             topLeft = Offset(left2, baseY - barH2),
             size = Size(barWidth, barH2),
             cornerRadius = corner
@@ -1187,6 +1227,8 @@ private fun ReportSectionHeader(
 private fun ReportViewMoreButton(
     expanded: Boolean,
     remainingCount: Int,
+    viewMoreLabel: String,
+    showLessLabel: String,
     bg: Color,
     border: Color,
     tint: Color,
@@ -1218,7 +1260,7 @@ private fun ReportViewMoreButton(
         )
         Spacer(modifier = Modifier.width(6.dp))
         FastText(
-            text = if (expanded) "Show Less" else "View More ($remainingCount more)",
+            text = if (expanded) showLessLabel else "$viewMoreLabel ($remainingCount)",
             style = MaterialTheme.typography.labelLarge,
             color = tint
         )

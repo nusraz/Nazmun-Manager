@@ -410,7 +410,7 @@ object PdfStatementGenerator {
                     bannerRightMetaPaint
                 )
                 c.drawText("Generated: $generatedAt", rightX, y + 56f, bannerRightMetaPaint)
-                c.drawText("Currency: BDT (Tk)", rightX, y + 69f, bannerRightMetaPaint)
+                c.drawText("Currency: ${DateUtils.pdfCurrencyCode}", rightX, y + 69f, bannerRightMetaPaint)
             }
             y += bannerHeight + 14f
         }
@@ -473,7 +473,7 @@ object PdfStatementGenerator {
                     ReportCategoryFilter.INTER_TRANSFER -> {
                         drawKpiCell(c, 0, y, colW, "INTER TRANSFERS", StatementBuilder.formatPdfAmount(statement.totalTransfers), BRAND_EMERALD_DARK)
                         drawKpiCell(c, 1, y, colW, "TRANSFER COUNT", "${statement.transferRows.size} items", INK_PRIMARY)
-                        drawKpiCell(c, 2, y, colW, "EXPENSE IMPACT", "Tk 0 (Non-Expense)", INK_SECONDARY)
+                        drawKpiCell(c, 2, y, colW, "EXPENSE IMPACT", "${DateUtils.pdfCurrencyCode} 0 (Non-Expense)", INK_SECONDARY)
                         drawKpiCell(c, 3, y, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
                     }
                     ReportCategoryFilter.ALL,

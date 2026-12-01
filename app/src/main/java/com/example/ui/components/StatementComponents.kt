@@ -74,12 +74,19 @@ import com.example.ui.theme.MealTealBg
 import com.example.ui.theme.MonoLabelMediumBold
 import com.example.ui.theme.MonoLabelSmallNormal
 import com.example.ui.theme.MonoTitleSmallBold
+import com.example.ui.theme.adaptiveBadgeBg
+import com.example.ui.theme.adaptiveBajarColor
+import com.example.ui.theme.adaptiveExpenseColor
+import com.example.ui.theme.adaptiveIncomeColor
+import com.example.ui.theme.adaptiveMealColor
 import com.example.util.DateUtils
 import com.example.util.FinancialStatementData
+import com.example.util.LocalIsDarkTheme
 import com.example.util.StatementEntryKind
 import com.example.util.StatementLedgerRow
 import com.example.util.StatementMealRow
 import com.example.util.StatementTransferRow
+import com.example.util.rememberAppStrings
 
 @Composable
 fun PdfStatementActionsCard(
@@ -90,6 +97,10 @@ fun PdfStatementActionsCard(
     onPreviewPdf: () -> Unit,
     onSharePdf: () -> Unit,
 ) {
+    val strings = rememberAppStrings()
+    val isDark = LocalIsDarkTheme.current
+    val incomeColor = adaptiveIncomeColor(isDark)
+    val expenseColor = adaptiveExpenseColor(isDark)
     var categoryDropdownExpanded by remember { mutableStateOf(false) }
 
     val summaryLine = remember(
@@ -142,7 +153,7 @@ fun PdfStatementActionsCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 FastText(
-                    text = "Official PDF Statement",
+                    text = strings.officialPdfStatement,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -188,15 +199,15 @@ fun PdfStatementActionsCard(
                     },
                     contentDescription = null,
                     tint = when (selectedCategory) {
-                        ReportCategoryFilter.INCOME -> IncomeGreen
-                        ReportCategoryFilter.KHOROCH -> ExpenseCoral
+                        ReportCategoryFilter.INCOME -> incomeColor
+                        ReportCategoryFilter.KHOROCH -> expenseColor
                         else -> MaterialTheme.colorScheme.primary
                     },
                     modifier = Modifier.size(20.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     FastText(
-                        text = "Report Category",
+                        text = strings.reportCategoryLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -276,8 +287,8 @@ fun PdfStatementActionsCard(
                                         },
                                         contentDescription = null,
                                         tint = when {
-                                            option == ReportCategoryFilter.INCOME -> IncomeGreen
-                                            option == ReportCategoryFilter.KHOROCH -> ExpenseCoral
+                                            option == ReportCategoryFilter.INCOME -> incomeColor
+                                            option == ReportCategoryFilter.KHOROCH -> expenseColor
                                             isSelected -> MaterialTheme.colorScheme.primary
                                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                                         },
@@ -325,7 +336,7 @@ fun PdfStatementActionsCard(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(if (isGenerating) "Preparing PDF Preview..." else "Preview PDF Statement")
+            Text(if (isGenerating) "Preparing PDF Preview..." else strings.previewPdf)
         }
 
         OutlinedButton(
@@ -343,7 +354,7 @@ fun PdfStatementActionsCard(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Share PDF Statement")
+            Text(strings.sharePdf)
         }
     }
 }
@@ -353,15 +364,19 @@ fun StatementLedgerRowCard(
     row: StatementLedgerRow,
     metrics: FastCardMetrics = rememberFastCardMetrics(),
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val incomeColor = adaptiveIncomeColor(isDark)
+    val expenseColor = adaptiveExpenseColor(isDark)
+    val bajarColor = adaptiveBajarColor(isDark)
     val badgeBg = when (row.kind) {
-        StatementEntryKind.INCOME -> IncomeGreenBg
-        StatementEntryKind.EXPENSE -> ExpenseCoralBg
-        StatementEntryKind.BAJAR -> BajarAmberBg
+        StatementEntryKind.INCOME -> adaptiveBadgeBg(IncomeGreenBg, incomeColor, isDark)
+        StatementEntryKind.EXPENSE -> adaptiveBadgeBg(ExpenseCoralBg, expenseColor, isDark)
+        StatementEntryKind.BAJAR -> adaptiveBadgeBg(BajarAmberBg, bajarColor, isDark)
     }
     val badgeFg = when (row.kind) {
-        StatementEntryKind.INCOME -> IncomeGreen
-        StatementEntryKind.EXPENSE -> ExpenseCoral
-        StatementEntryKind.BAJAR -> BajarAmber
+        StatementEntryKind.INCOME -> incomeColor
+        StatementEntryKind.EXPENSE -> expenseColor
+        StatementEntryKind.BAJAR -> bajarColor
     }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
@@ -432,7 +447,7 @@ fun StatementLedgerRowCard(
             FastText(
                 text = row.runningNetLabel,
                 style = MonoLabelSmallNormal,
-                color = if (row.runningNet >= 0) IncomeGreen else ExpenseCoral
+                color = if (row.runningNet >= 0) incomeColor else expenseColor
             )
         }
     }
@@ -443,6 +458,9 @@ fun StatementMealRowCard(
     meal: StatementMealRow,
     metrics: FastCardMetrics = rememberFastCardMetrics(),
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val mealColor = adaptiveMealColor(isDark)
+    val mealBg = adaptiveBadgeBg(MealTealBg, mealColor, isDark)
     val surfaceColor = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val titleColor = MaterialTheme.colorScheme.onSurface
@@ -476,19 +494,19 @@ fun StatementMealRowCard(
                 FastText(
                     text = "Note: ${meal.note}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MealTeal
+                    color = mealColor
                 )
             }
         }
         Box(
             modifier = Modifier
-                .fastBgRect(MealTealBg, metrics.corner8)
+                .fastBgRect(mealBg, metrics.corner8)
                 .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             AutoFitAmountText(
                 text = meal.totalLabel,
                 style = MonoLabelMediumBold,
-                color = MealTeal,
+                color = mealColor,
                 minFontSize = 9.5.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.widthIn(max = 110.dp)
@@ -763,7 +781,7 @@ fun DateRangeSelectorSection(
             },
             dismissButton = {
                 TextButton(onClick = { showRangePicker = false }) {
-                    Text("Cancel")
+                    Text(rememberAppStrings().cancelLabel)
                 }
             }
         ) {
