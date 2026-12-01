@@ -171,6 +171,21 @@ data class AppStrings(
     val exportCsv: String = "Export CSV",
     val shareText: String = "Share Text",
     val googleSheetsBackupButton: String = "Google Sheets Live Backup & Restore",
+
+    // Forced Update & Notification
+    val updateRequiredBadge: String = "Mandatory Update",
+    val updateRequiredTitle: String = "Update Required",
+    val updateRequiredDesc: String = "A newer version of Nazmun Manager is available. This older version can no longer be used — please update now to continue.",
+    val currentVersionLabel: String = "Installed Version",
+    val latestVersionLabel: String = "Required Version",
+    val updateNowButton: String = "Update Now",
+    val recheckUpdateButton: String = "Check Again",
+    val enableUpdateAlertsButton: String = "Enable Update Alerts",
+    val updateNotificationTitle: String = "App Update Required",
+    val updateNotificationBody: String = "New version %1\$s is live. Please update from %2\$s to continue using the app.",
+    val checkForUpdatesLabel: String = "Check for Updates",
+    val appUpToDateMsg: String = "You are on the latest version",
+    val releaseNotesLabel: String = "What's New",
 )
 
 val EnglishStrings = AppStrings()
@@ -335,6 +350,20 @@ val BanglaStrings = AppStrings(
     exportCsv = "CSV এক্সপোর্ট",
     shareText = "টেক্সট শেয়ার",
     googleSheetsBackupButton = "গুগল শিটস লাইভ ব্যাকআপ ও রিস্টোর",
+
+    updateRequiredBadge = "বাধ্যতামূলক আপডেট",
+    updateRequiredTitle = "অ্যাপ আপডেট প্রয়োজন",
+    updateRequiredDesc = "নাজমুন ম্যানেজার-এর নতুন ভার্সন প্রকাশিত হয়েছে। পুরনো ভার্সনে আর ব্যবহার করা যাবে না — চালিয়ে যেতে অনুগ্রহ করে এখনই আপডেট করুন।",
+    currentVersionLabel = "বর্তমান ভার্সন",
+    latestVersionLabel = "নতুন ভার্সন",
+    updateNowButton = "এখনই আপডেট করুন",
+    recheckUpdateButton = "আবার যাচাই করুন",
+    enableUpdateAlertsButton = "আপডেট নোটিফিকেশন চালু করুন",
+    updateNotificationTitle = "নতুন আপডেট প্রয়োজন",
+    updateNotificationBody = "নতুন ভার্সন %1\$s চলে এসেছে। অ্যাপ ব্যবহার চালিয়ে যেতে %2\$s থেকে আপডেট করুন।",
+    checkForUpdatesLabel = "আপডেট চেক করুন",
+    appUpToDateMsg = "আপনি সর্বশেষ ভার্সন ব্যবহার করছেন",
+    releaseNotesLabel = "নতুন পরিবর্তন",
 )
 
 val HindiStrings = AppStrings(
@@ -497,6 +526,20 @@ val HindiStrings = AppStrings(
     exportCsv = "CSV एक्सपोर्ट",
     shareText = "टेक्स्ट साझा करें",
     googleSheetsBackupButton = "गूगल शीट्स लाइव बैकअप और रिस्टोर",
+
+    updateRequiredBadge = "अनिवार्य अपडेट",
+    updateRequiredTitle = "अपडेट आवश्यक है",
+    updateRequiredDesc = "नाज़मुन मैनेजर का नया संस्करण उपलब्ध है। पुराना संस्करण अब उपयोग नहीं किया जा सकता — जारी रखने के लिए कृपया अपडेट करें।",
+    currentVersionLabel = "वर्तमान संस्करण",
+    latestVersionLabel = "आवश्यक संस्करण",
+    updateNowButton = "अभी अपडेट करें",
+    recheckUpdateButton = "फिर से जांचें",
+    enableUpdateAlertsButton = "अपडेट अलर्ट चालू करें",
+    updateNotificationTitle = "ऐप अपडेट आवश्यक",
+    updateNotificationBody = "नया संस्करण %1\$s उपलब्ध है। जारी रखने के लिए %2\$s से अपडेट करें।",
+    checkForUpdatesLabel = "अपडेट जांचें",
+    appUpToDateMsg = "आप नवीनतम संस्करण का उपयोग कर रहे हैं",
+    releaseNotesLabel = "नया क्या है",
 )
 
 val ArabicStrings = AppStrings(
@@ -659,4 +702,18 @@ val ArabicStrings = AppStrings(
     exportCsv = "تصدير CSV",
     shareText = "مشاركة كنص",
     googleSheetsBackupButton = "نسخ احتياطي واستعادة عبر Google Sheets",
+
+    updateRequiredBadge = "تحديث إجباري",
+    updateRequiredTitle = "التحديث مطلوب",
+    updateRequiredDesc = "يتوفر إصدار أحدث من التطبيق. لا يمكن الاستمرار باستخدام الإصدار القديم — يرجى التحديث الآن للمتابعة.",
+    currentVersionLabel = "الإصدار الحالي",
+    latestVersionLabel = "الإصدار المطلوب",
+    updateNowButton = "التحديث الآن",
+    recheckUpdateButton = "إعادة الفحص",
+    enableUpdateAlertsButton = "تفعيل تنبيهات التحديث",
+    updateNotificationTitle = "تحديث التطبيق مطلوب",
+    updateNotificationBody = "يتوفر الإصدار الجديد %1\$s. يرجى التحديث من %2\$s للمتابعة.",
+    checkForUpdatesLabel = "التحقق من التحديثات",
+    appUpToDateMsg = "أنت تستخدم أحدث إصدار",
+    releaseNotesLabel = "ما الجديد",
 )

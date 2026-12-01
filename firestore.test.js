@@ -306,3 +306,95 @@ test("Owner can create, update, and delete transfers; same-bank or cross-user re
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("transfers").get());
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("transfers").doc("tr_1").delete());
 });
+
+test("Signed-in users can read release_info and monotonically upgrade version; unauth, downgrade, list, delete, and extra keys rejected", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 5000);
+
+  // Unauthenticated read/write must fail
+  await assertFails(unauthDb.collection("app_config").doc("release_info").get());
+  await assertFails(unauthDb.collection("app_config").get());
+
+  // Seed initial V3.2 config
+  await assertSucceeds(
+    aliceDb.collection("app_config").doc("release_info").set({
+      minVersionName: "3.2",
+      minVersionNumeric: 3002000,
+      minVersionCode: 1,
+      latestVersionName: "V3.2",
+      updateUrl: "https://play.google.com/store/apps/details?id=com.aistudio.hisabkhata.vkmqrx",
+      releaseNotes: "",
+      updatedBy: ALICE_UID,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Any signed-in user can read single release_info doc, but list is denied
+  await assertSucceeds(bobDb.collection("app_config").doc("release_info").get());
+  await assertFails(bobDb.collection("app_config").get());
+
+  // Downgrade or equal version update must fail
+  await assertFails(
+    bobDb.collection("app_config").doc("release_info").update({
+      minVersionName: "3.1",
+      minVersionNumeric: 3001000,
+      minVersionCode: 1,
+      latestVersionName: "V3.1",
+      updatedBy: BOB_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("app_config").doc("release_info").update({
+      minVersionName: "3.2",
+      minVersionNumeric: 3002000,
+      minVersionCode: 1,
+      latestVersionName: "V3.2",
+      updatedBy: BOB_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Monotonic upgrade to V3.3 succeeds
+  await assertSucceeds(
+    bobDb.collection("app_config").doc("release_info").update({
+      minVersionName: "3.3",
+      minVersionNumeric: 3003000,
+      minVersionCode: 2,
+      latestVersionName: "V3.3",
+      updateUrl: "https://play.google.com/store/apps/details?id=com.aistudio.hisabkhata.vkmqrx",
+      updatedBy: BOB_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Changing immutable createdAt or injecting ghost field fails
+  await assertFails(
+    aliceDb.collection("app_config").doc("release_info").update({
+      minVersionName: "3.4",
+      minVersionNumeric: 3004000,
+      minVersionCode: 3,
+      latestVersionName: "V3.4",
+      createdAt: new Date(Date.now() - 500),
+      updatedBy: ALICE_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("app_config").doc("release_info").update({
+      minVersionName: "3.4",
+      minVersionNumeric: 3004000,
+      minVersionCode: 3,
+      latestVersionName: "V3.4",
+      updatedBy: ALICE_UID,
+      updatedAt: new Date(Date.now() - 500),
+      ghostField: true,
+    })
+  );
+
+  // Delete is always forbidden
+  await assertFails(aliceDb.collection("app_config").doc("release_info").delete());
+});

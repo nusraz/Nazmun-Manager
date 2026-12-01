@@ -100,6 +100,23 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
       },
       "required": ["userId", "fromBankId", "fromBankName", "toBankId", "toBankName", "amount", "dateEpochDay", "yearMonth", "year", "createdAt", "updatedAt"]
+    },
+    "AppReleaseConfig": {
+      "title": "AppReleaseConfig",
+      "description": "Global minimum required app version metadata used to notify and enforce mandatory updates on older builds.",
+      "type": "object",
+      "properties": {
+        "minVersionName": { "type": "string", "description": "Minimum allowed semantic version name (e.g., 3.2)" },
+        "minVersionNumeric": { "type": "integer", "description": "Encoded numeric version for monotonic comparison" },
+        "minVersionCode": { "type": "integer", "description": "Minimum allowed Android versionCode" },
+        "latestVersionName": { "type": "string", "description": "Latest released display version label (e.g., V3.2)" },
+        "updateUrl": { "type": "string", "description": "Update download or store URL" },
+        "releaseNotes": { "type": "string", "description": "Optional release summary notes" },
+        "updatedBy": { "type": "string", "description": "UID of user build that published the version" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["minVersionName", "minVersionNumeric", "minVersionCode", "latestVersionName", "updateUrl", "updatedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -122,6 +139,10 @@
     "/users/{userId}/transfers/{transferId}": {
       "schema": { "$ref": "#/entities/TransferLog" },
       "description": "User's inter-bank transfers"
+    },
+    "/app_config/release_info": {
+      "schema": { "$ref": "#/entities/AppReleaseConfig" },
+      "description": "Global minimum required version and update notification metadata"
     }
   }
 }

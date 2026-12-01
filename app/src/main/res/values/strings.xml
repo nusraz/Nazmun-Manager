@@ -8,4 +8,6 @@
     <string name="nav_reports">Reports</string>
     <string name="sign_in_with_google">Sign in with Google</string>
     <string name="sign_out">Sign out</string>
+    <string name="update_notification_channel_name">App Updates</string>
+    <string name="update_notification_channel_desc">Alerts when a mandatory new version is available</string>
 </resources>

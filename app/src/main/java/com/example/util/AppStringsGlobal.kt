@@ -159,6 +159,19 @@ val SpanishStrings = AppStrings(
     exportCsv = "Exportar CSV",
     shareText = "Compartir Texto",
     googleSheetsBackupButton = "Respaldo en Vivo Google Sheets",
+    updateRequiredBadge = "Actualización Obligatoria",
+    updateRequiredTitle = "Actualización Requerida",
+    updateRequiredDesc = "Hay una nueva versión disponible. Esta versión anterior ya no puede usarse — actualiza ahora para continuar.",
+    currentVersionLabel = "Versión Actual",
+    latestVersionLabel = "Versión Requerida",
+    updateNowButton = "Actualizar Ahora",
+    recheckUpdateButton = "Verificar de Nuevo",
+    enableUpdateAlertsButton = "Activar Alertas de Actualización",
+    updateNotificationTitle = "Actualización Requerida",
+    updateNotificationBody = "La nueva versión %1\$s está disponible. Actualiza desde %2\$s para continuar.",
+    checkForUpdatesLabel = "Buscar Actualizaciones",
+    appUpToDateMsg = "Tienes la última versión",
+    releaseNotesLabel = "Novedades",
 )
 
 val FrenchStrings = AppStrings(
@@ -320,6 +333,19 @@ val FrenchStrings = AppStrings(
     exportCsv = "Exporter CSV",
     shareText = "Partager Texte",
     googleSheetsBackupButton = "Sauvegarde Google Sheets",
+    updateRequiredBadge = "Mise à jour obligatoire",
+    updateRequiredTitle = "Mise à jour requise",
+    updateRequiredDesc = "Une nouvelle version est disponible. Cette ancienne version ne peut plus être utilisée — veuillez mettre à jour pour continuer.",
+    currentVersionLabel = "Version installée",
+    latestVersionLabel = "Version requise",
+    updateNowButton = "Mettre à jour",
+    recheckUpdateButton = "Vérifier",
+    enableUpdateAlertsButton = "Activer les alertes",
+    updateNotificationTitle = "Mise à jour requise",
+    updateNotificationBody = "La nouvelle version %1\$s est disponible. Mettez à jour depuis %2\$s pour continuer.",
+    checkForUpdatesLabel = "Vérifier les mises à jour",
+    appUpToDateMsg = "Vous utilisez la dernière version",
+    releaseNotesLabel = "Nouveautés",
 )
 
 val PortugueseStrings = SpanishStrings.copy(
@@ -370,6 +396,19 @@ val PortugueseStrings = SpanishStrings.copy(
     netSavingsBalance = "Saldo Líquido",
     viewMore = "Ver Mais",
     showLess = "Ver Menos",
+    updateRequiredBadge = "Atualização Obrigatória",
+    updateRequiredTitle = "Atualização Necessária",
+    updateRequiredDesc = "Uma nova versão está disponível. Esta versão antiga não pode mais ser usada — atualize agora para continuar.",
+    currentVersionLabel = "Versão Instalada",
+    latestVersionLabel = "Versão Necessária",
+    updateNowButton = "Atualizar Agora",
+    recheckUpdateButton = "Verificar Novamente",
+    enableUpdateAlertsButton = "Ativar Alertas",
+    updateNotificationTitle = "Atualização Necessária",
+    updateNotificationBody = "A nova versão %1\$s está disponível. Atualize de %2\$s para continuar.",
+    checkForUpdatesLabel = "Verificar Atualizações",
+    appUpToDateMsg = "Você está na versão mais recente",
+    releaseNotesLabel = "Novidades",
 )
 
 val IndonesianStrings = AppStrings(
@@ -531,6 +570,19 @@ val IndonesianStrings = AppStrings(
     exportCsv = "Ekspor CSV",
     shareText = "Bagikan Teks",
     googleSheetsBackupButton = "Cadangan Google Sheets",
+    updateRequiredBadge = "Pembaruan Wajib",
+    updateRequiredTitle = "Perlu Pembaruan",
+    updateRequiredDesc = "Versi baru tersedia. Versi lama tidak dapat digunakan lagi — silakan perbarui untuk melanjutkan.",
+    currentVersionLabel = "Versi Terpasang",
+    latestVersionLabel = "Versi Diperlukan",
+    updateNowButton = "Perbarui Sekarang",
+    recheckUpdateButton = "Periksa Lagi",
+    enableUpdateAlertsButton = "Aktifkan Notifikasi Pembaruan",
+    updateNotificationTitle = "Pembaruan Aplikasi Wajib",
+    updateNotificationBody = "Versi baru %1\$s telah tersedia. Perbarui dari %2\$s untuk melanjutkan.",
+    checkForUpdatesLabel = "Periksa Pembaruan",
+    appUpToDateMsg = "Anda menggunakan versi terbaru",
+    releaseNotesLabel = "Yang Baru",
 )
 
 val TurkishStrings = AppStrings(
@@ -596,6 +648,19 @@ val TurkishStrings = AppStrings(
     netSavingsBalance = "Net Bakiye",
     viewMore = "Daha Fazla",
     showLess = "Daha Az",
+    updateRequiredBadge = "Zorunlu Güncelleme",
+    updateRequiredTitle = "Güncelleme Gerekli",
+    updateRequiredDesc = "Yeni bir sürüm mevcut. Eski sürüm artık kullanılamaz — devam etmek için lütfen güncelleyin.",
+    currentVersionLabel = "Mevcut Sürüm",
+    latestVersionLabel = "Gerekli Sürüm",
+    updateNowButton = "Şimdi Güncelle",
+    recheckUpdateButton = "Tekrar Kontrol Et",
+    enableUpdateAlertsButton = "Güncelleme Bildirimlerini Aç",
+    updateNotificationTitle = "Uygulama Güncellemesi Gerekli",
+    updateNotificationBody = "Yeni sürüm %1\$s yayınlandı. Devam etmek için %2\$s sürümünden güncelleyin.",
+    checkForUpdatesLabel = "Güncellemeleri Denetle",
+    appUpToDateMsg = "En güncel sürümü kullanıyorsunuz",
+    releaseNotesLabel = "Yenilikler",
 )
 
 val JapaneseStrings = AppStrings(
@@ -758,6 +823,19 @@ val JapaneseStrings = AppStrings(
     exportCsv = "CSV出力",
     shareText = "テキスト共有",
     googleSheetsBackupButton = "Google Sheets ライブバックアップ",
+    updateRequiredBadge = "必須アップデート",
+    updateRequiredTitle = "アップデートが必要です",
+    updateRequiredDesc = "新しいバージョンが利用可能です。古いバージョンでは続行できません。最新バージョンへ更新してください。",
+    currentVersionLabel = "現在のバージョン",
+    latestVersionLabel = "必要なバージョン",
+    updateNowButton = "今すぐ更新",
+    recheckUpdateButton = "再確認",
+    enableUpdateAlertsButton = "更新通知を有効にする",
+    updateNotificationTitle = "アプリの更新が必要です",
+    updateNotificationBody = "新バージョン %1\$s が公開されました。%2\$s から更新してください。",
+    checkForUpdatesLabel = "アップデートを確認",
+    appUpToDateMsg = "最新バージョンです",
+    releaseNotesLabel = "新機能",
 )
 
 fun appStringsFor(language: AppLanguage): AppStrings = when (language) {

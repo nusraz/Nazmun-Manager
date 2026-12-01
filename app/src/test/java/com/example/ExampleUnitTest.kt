@@ -882,9 +882,61 @@ class ExampleUnitTest {
                 assertTrue(strings.signOutLabel.isNotBlank())
                 assertTrue(strings.darkModeLabel.isNotBlank())
                 assertTrue(strings.versionPrefix.isNotBlank())
+                assertTrue(strings.updateRequiredTitle.isNotBlank())
+                assertTrue(strings.updateRequiredDesc.isNotBlank())
+                assertTrue(strings.updateNowButton.isNotBlank())
+                assertTrue(strings.updateNotificationTitle.isNotBlank())
+                assertTrue(strings.updateNotificationBody.isNotBlank())
             }
         } finally {
             DateUtils.applyLanguageConfig(AppLanguage.ENGLISH_BD)
         }
+    }
+
+    @Test
+    fun versionComparison_detectsOutdatedVersionsAccurately() {
+        assertEquals(3_002_000L, AppConfig.parseVersionNumeric("3.2"))
+        assertEquals(3_002_000L, AppConfig.parseVersionNumeric("V3.2"))
+        assertEquals(3_003_000L, AppConfig.parseVersionNumeric("3.3"))
+        assertEquals(3_010_000L, AppConfig.parseVersionNumeric("3.10"))
+        assertEquals(3_002_001L, AppConfig.parseVersionNumeric("3.2.1"))
+
+        assertTrue(AppConfig.parseVersionNumeric("3.10") > AppConfig.parseVersionNumeric("3.3"))
+        assertTrue(AppConfig.parseVersionNumeric("3.2.1") > AppConfig.parseVersionNumeric("3.2"))
+
+        // Older installed build is blocked when required version is higher (name or code)
+        assertTrue(
+            AppConfig.isUpdateRequired(
+                installedNumeric = AppConfig.parseVersionNumeric("3.2"),
+                installedCode = 1L,
+                requiredNumeric = AppConfig.parseVersionNumeric("3.3"),
+                requiredCode = 1L
+            )
+        )
+        assertTrue(
+            AppConfig.isUpdateRequired(
+                installedNumeric = AppConfig.parseVersionNumeric("3.2"),
+                installedCode = 1L,
+                requiredNumeric = AppConfig.parseVersionNumeric("3.2"),
+                requiredCode = 2L
+            )
+        )
+        // Same or newer installed build is NOT blocked
+        assertTrue(
+            !AppConfig.isUpdateRequired(
+                installedNumeric = AppConfig.parseVersionNumeric("3.2"),
+                installedCode = 1L,
+                requiredNumeric = AppConfig.parseVersionNumeric("3.2"),
+                requiredCode = 1L
+            )
+        )
+        assertTrue(
+            !AppConfig.isUpdateRequired(
+                installedNumeric = AppConfig.parseVersionNumeric("3.3"),
+                installedCode = 2L,
+                requiredNumeric = AppConfig.parseVersionNumeric("3.2"),
+                requiredCode = 1L
+            )
+        )
     }
 }

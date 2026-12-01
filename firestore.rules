@@ -103,6 +103,24 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidReleaseConfig(data) {
+      return data.minVersionName is string && data.minVersionName.size() >= 1 && data.minVersionName.size() <= 32 &&
+             data.minVersionNumeric is int && data.minVersionNumeric >= 1 && data.minVersionNumeric <= 9999999999 &&
+             data.minVersionCode is int && data.minVersionCode >= 1 && data.minVersionCode <= 9999999999 &&
+             data.latestVersionName is string && data.latestVersionName.size() >= 1 && data.latestVersionName.size() <= 32 &&
+             data.updateUrl is string && data.updateUrl.size() <= 500 &&
+             (!('releaseNotes' in data) || (data.releaseNotes is string && data.releaseNotes.size() <= 500)) &&
+             data.updatedBy is string && data.updatedBy == request.auth.uid &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isMonotonicVersionUpgrade(nextData, prevData) {
+      return nextData.minVersionNumeric > prevData.minVersionNumeric ||
+             (nextData.minVersionNumeric == prevData.minVersionNumeric &&
+              nextData.minVersionCode > prevData.minVersionCode);
+    }
+
     match /users/{userId}/banks/{bankId} {
       allow get: if isOwner(userId) && isValidId(bankId);
       allow list: if isOwner(userId);
@@ -186,6 +204,21 @@ service cloud.firestore {
                        isValidTransferLog(incoming(), userId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['fromBankId', 'fromBankName', 'toBankId', 'toBankName', 'amount', 'note', 'dateEpochDay', 'yearMonth', 'year', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(transferId);
+    }
+
+    match /app_config/release_info {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       incoming().keys().hasAll(['minVersionName', 'minVersionNumeric', 'minVersionCode', 'latestVersionName', 'updateUrl', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['minVersionName', 'minVersionNumeric', 'minVersionCode', 'latestVersionName', 'updateUrl', 'releaseNotes', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                       isValidReleaseConfig(incoming());
+      allow update: if isSignedIn() &&
+                       isValidReleaseConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       isMonotonicVersionUpgrade(incoming(), existing()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['minVersionName', 'minVersionNumeric', 'minVersionCode', 'latestVersionName', 'updateUrl', 'releaseNotes', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

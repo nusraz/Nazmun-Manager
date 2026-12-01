@@ -1,10 +1,14 @@
 package com.example
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -94,13 +98,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AppPreferencesRepository
 import com.example.data.AppSettings
+import com.example.data.AppUpdateRepository
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.LedgerRepository
+import com.example.model.AppReleaseConfig
 import com.example.model.TransactionType
 import com.example.model.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.AppNavigationDrawerContent
+import com.example.ui.components.ForceUpdateGate
 import com.example.ui.components.GoogleSheetsSyncDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.EntryScreen
@@ -109,10 +116,12 @@ import com.example.ui.screens.MealBajarScreen
 import com.example.ui.screens.ModifyScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.theme.HisabKhataTheme
+import com.example.util.AppConfig
 import com.example.util.AppLanguage
 import com.example.util.AppStrings
 import com.example.util.DateUtils
 import com.example.util.ReportExporter
+import com.example.util.UpdateNotificationHelper
 import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
 import com.example.viewmodel.LedgerViewModel
@@ -167,6 +176,8 @@ class MainActivity : ComponentActivity() {
                 language = appSettings.language
             ) {
                 AppContent(
+                    appSettings = appSettings,
+                    prefsRepo = prefsRepo,
                     isDarkTheme = effectiveDark,
                     currentLanguage = appSettings.language,
                     onToggleDarkTheme = { dark -> scope.launch { prefsRepo.setDarkTheme(dark) } },
@@ -179,14 +190,32 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent(
+    appSettings: AppSettings,
+    prefsRepo: AppPreferencesRepository,
     isDarkTheme: Boolean,
     currentLanguage: AppLanguage,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
 ) {
     val context = LocalContext.current
+    val strings = rememberAppStrings()
+    val scope = rememberCoroutineScope()
+    val updateRepo = remember(context) { AppUpdateRepository(context) }
+
     var isAuthReady by remember { mutableStateOf(false) }
     var currentUser by remember { mutableStateOf<FirebaseUser?>(null) }
+    var remoteReleaseConfig by remember { mutableStateOf<AppReleaseConfig?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var hasNotificationPermission by remember {
+        mutableStateOf(UpdateNotificationHelper.hasNotificationPermission(context))
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted || UpdateNotificationHelper.hasNotificationPermission(context)
+        scope.launch { prefsRepo.markNotificationPermissionAsked() }
+    }
 
     LaunchedEffect(Unit) {
         currentUser = withContext(Dispatchers.IO) {
@@ -218,11 +247,142 @@ fun AppContent(
         }
     }
 
+    // Request notification permission once on Android 13+ when signed in so future update alerts appear in status bar
+    LaunchedEffect(currentUser?.uid, appSettings.hasAskedNotificationPermission) {
+        if (currentUser != null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !appSettings.hasAskedNotificationPermission &&
+            !UpdateNotificationHelper.hasNotificationPermission(context)
+        ) {
+            prefsRepo.markNotificationPermissionAsked()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Seed/ratchet current build version upward when newer, and observe release_info in real time
+    LaunchedEffect(currentUser?.uid) {
+        val uid = currentUser?.uid
+        if (uid == null) {
+            remoteReleaseConfig = null
+            return@LaunchedEffect
+        }
+        launch {
+            updateRepo.syncCurrentBuildIfNewer(uid)
+        }
+        updateRepo.observeReleaseConfig().collect { config ->
+            remoteReleaseConfig = config
+        }
+    }
+
+    // Evaluate forced update requirement from either live Firestore config or locally persisted DataStore cache
+    val effectiveRequiredNumeric = maxOf(
+        remoteReleaseConfig?.minVersionNumeric ?: 0L,
+        appSettings.requiredVersionNumeric
+    )
+    val effectiveRequiredCode = maxOf(
+        remoteReleaseConfig?.minVersionCode ?: 0L,
+        appSettings.requiredVersionCode
+    )
+    val isUpdateBlocked = AppConfig.isUpdateRequired(
+        requiredNumeric = effectiveRequiredNumeric,
+        requiredCode = effectiveRequiredCode
+    )
+
+    val effectiveVersionLabel = when {
+        remoteReleaseConfig != null && AppConfig.isUpdateRequired(
+            remoteReleaseConfig!!.minVersionNumeric,
+            remoteReleaseConfig!!.minVersionCode
+        ) -> remoteReleaseConfig!!.latestVersionName.ifBlank { remoteReleaseConfig!!.minVersionName }
+        appSettings.requiredVersionName.isNotBlank() -> appSettings.requiredVersionName
+        else -> AppConfig.VERSION_LABEL
+    }
+    val effectiveUpdateUrl = remoteReleaseConfig?.updateUrl?.takeIf { it.isNotBlank() }
+        ?: appSettings.requiredUpdateUrl.takeIf { it.isNotBlank() }
+        ?: AppConfig.DEFAULT_UPDATE_URL
+    val effectiveReleaseNotes = remoteReleaseConfig?.releaseNotes?.takeIf { it.isNotBlank() }
+        ?: appSettings.requiredReleaseNotes
+
+    // Persist update block & fire high-priority Android notification when an older version is detected
+    LaunchedEffect(
+        isUpdateBlocked,
+        effectiveRequiredNumeric,
+        effectiveRequiredCode,
+        effectiveVersionLabel,
+        effectiveUpdateUrl,
+        hasNotificationPermission
+    ) {
+        if (isUpdateBlocked) {
+            val remote = remoteReleaseConfig
+            if (remote != null && AppConfig.isUpdateRequired(remote.minVersionNumeric, remote.minVersionCode)) {
+                prefsRepo.saveRequiredUpdate(
+                    versionName = remote.latestVersionName.ifBlank { remote.minVersionName },
+                    versionNumeric = remote.minVersionNumeric,
+                    versionCode = remote.minVersionCode,
+                    updateUrl = remote.updateUrl.ifBlank { AppConfig.DEFAULT_UPDATE_URL },
+                    releaseNotes = remote.releaseNotes
+                )
+            }
+            val notifyKey = "$effectiveRequiredNumeric:$effectiveRequiredCode"
+            if (appSettings.lastNotifiedVersionKey != notifyKey) {
+                val posted = UpdateNotificationHelper.showUpdateRequiredNotification(
+                    context = context,
+                    strings = strings,
+                    currentVersion = AppConfig.VERSION_LABEL,
+                    latestVersion = AppConfig.formatVersionLabel(effectiveVersionLabel),
+                    updateUrl = effectiveUpdateUrl
+                )
+                if (posted) {
+                    prefsRepo.markVersionNotified(notifyKey)
+                }
+            }
+        } else {
+            if (appSettings.requiredVersionNumeric > 0L || appSettings.requiredVersionCode > 0L) {
+                prefsRepo.clearRequiredUpdate()
+            }
+            UpdateNotificationHelper.cancelUpdateNotification(context)
+        }
+    }
+
     if (!isAuthReady) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+        )
+    } else if (isUpdateBlocked) {
+        ForceUpdateGate(
+            requiredVersionLabel = effectiveVersionLabel,
+            releaseNotes = effectiveReleaseNotes,
+            isDarkTheme = isDarkTheme,
+            currentLanguage = currentLanguage,
+            isChecking = isCheckingUpdate,
+            hasNotificationPermission = hasNotificationPermission,
+            onToggleDarkTheme = onToggleDarkTheme,
+            onSelectLanguage = onSelectLanguage,
+            onUpdateNow = {
+                UpdateNotificationHelper.launchUpdateUrl(context, effectiveUpdateUrl)
+            },
+            onRecheckUpdate = {
+                scope.launch {
+                    isCheckingUpdate = true
+                    try {
+                        val latest = updateRepo.fetchLatestReleaseConfigOnce()
+                        if (latest != null) {
+                            remoteReleaseConfig = latest
+                            if (!AppConfig.isUpdateRequired(latest.minVersionNumeric, latest.minVersionCode)) {
+                                prefsRepo.clearRequiredUpdate()
+                            }
+                        }
+                    } finally {
+                        isCheckingUpdate = false
+                    }
+                }
+            },
+            onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
         )
     } else {
         val user = currentUser
@@ -243,6 +403,19 @@ fun AppContent(
                     currentLanguage = currentLanguage,
                     onToggleDarkTheme = onToggleDarkTheme,
                     onSelectLanguage = onSelectLanguage,
+                    onCheckForUpdates = { onFeedback ->
+                        scope.launch {
+                            val latest = updateRepo.fetchLatestReleaseConfigOnce()
+                            if (latest != null) {
+                                remoteReleaseConfig = latest
+                                if (!AppConfig.isUpdateRequired(latest.minVersionNumeric, latest.minVersionCode)) {
+                                    onFeedback("${strings.appUpToDateMsg} (${AppConfig.VERSION_LABEL})")
+                                }
+                            } else {
+                                onFeedback("${strings.appUpToDateMsg} (${AppConfig.VERSION_LABEL})")
+                            }
+                        }
+                    },
                     onSignedOut = { currentUser = null }
                 )
             }
@@ -258,6 +431,7 @@ private fun HisabKhataMain(
     currentLanguage: AppLanguage,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
+    onCheckForUpdates: ((String) -> Unit) -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -361,6 +535,14 @@ private fun HisabKhataMain(
                 onToggleDarkTheme = onToggleDarkTheme,
                 onSelectLanguage = onSelectLanguage,
                 onOpenSheetsSync = onOpenSheetsDialog,
+                onCheckForUpdates = {
+                    onCheckForUpdates { statusMsg ->
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(statusMsg, duration = SnackbarDuration.Short)
+                        }
+                    }
+                },
                 onSignOut = onSignOut,
                 onCloseDrawer = { scope.launch { drawerState.close() } }
             )
