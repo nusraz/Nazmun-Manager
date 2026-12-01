@@ -13,6 +13,7 @@ import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.FinanceTransaction
 import com.example.model.MealLog
+import com.example.model.TransferLog
 import com.example.util.DateUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,17 +42,20 @@ data class SheetsRestorePayload(
     val transactions: List<FinanceTransaction>,
     val meals: List<MealLog>,
     val bajar: List<BajarLog>,
+    val transfers: List<TransferLog>,
 )
 
 class GoogleSheetsSyncRepository(private val context: Context) {
     private val appContext = context.applicationContext
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
 
     val configFlow: Flow<SheetsSyncConfig> = appContext.sheetsDataStore.data.map { prefs ->
         SheetsSyncConfig(
@@ -74,6 +78,7 @@ class GoogleSheetsSyncRepository(private val context: Context) {
         transactions: List<FinanceTransaction>,
         meals: List<MealLog>,
         bajar: List<BajarLog>,
+        transfers: List<TransferLog>,
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val cleanUrl = webAppUrl.trim()
@@ -138,6 +143,21 @@ class GoogleSheetsSyncRepository(private val context: Context) {
                         })
                     }
                 })
+                put("transfers", JSONArray().apply {
+                    transfers.forEach { tr ->
+                        put(JSONObject().apply {
+                            put("id", tr.id)
+                            put("date", DateUtils.epochDayToIsoDate(tr.dateEpochDay))
+                            put("dateEpochDay", tr.dateEpochDay)
+                            put("fromBankId", tr.fromBankId)
+                            put("fromBankName", tr.fromBankName)
+                            put("toBankId", tr.toBankId)
+                            put("toBankName", tr.toBankName)
+                            put("amount", tr.amount)
+                            put("note", tr.note ?: "")
+                        })
+                    }
+                })
             }
 
             val body = root.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -152,7 +172,7 @@ class GoogleSheetsSyncRepository(private val context: Context) {
                 appContext.sheetsDataStore.edit { prefs ->
                     prefs[KEY_LAST_SYNC] = System.currentTimeMillis()
                 }
-                val totalRows = banks.size + transactions.size + meals.size + bajar.size
+                val totalRows = banks.size + transactions.size + meals.size + bajar.size + transfers.size
                 Result.success(
                     if (responseText.contains("ok", ignoreCase = true)) {
                         "Backed up $totalRows records to Google Sheets."
@@ -261,7 +281,26 @@ class GoogleSheetsSyncRepository(private val context: Context) {
                         )
                     }
 
-                    Result.success(SheetsRestorePayload(banks, transactions, meals, bajar))
+                    val transfers = mutableListOf<TransferLog>()
+                    val transferArr = json.optJSONArray("transfers") ?: JSONArray()
+                    for (i in 0 until transferArr.length()) {
+                        val obj = transferArr.getJSONObject(i)
+                        val epochDay = resolveEpochDay(obj)
+                        transfers += TransferLog(
+                            id = obj.optString("id"),
+                            fromBankId = obj.optString("fromBankId", "restored_bank"),
+                            fromBankName = obj.optString("fromBankName", "Source"),
+                            toBankId = obj.optString("toBankId", "restored_bank"),
+                            toBankName = obj.optString("toBankName", "Destination"),
+                            amount = obj.optDouble("amount", 0.0),
+                            note = obj.optString("note").takeIf { it.isNotBlank() },
+                            dateEpochDay = epochDay,
+                            yearMonth = DateUtils.epochDayToYearMonth(epochDay),
+                            year = DateUtils.epochDayToYear(epochDay),
+                        )
+                    }
+
+                    Result.success(SheetsRestorePayload(banks, transactions, meals, bajar, transfers))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -290,6 +329,7 @@ function doPost(e) {
   writeTab(ss, "Transactions", ["id","date","dateEpochDay","type","category","amount","bankId","bankName","note"], data.transactions || []);
   writeTab(ss, "Meals", ["id","date","dateEpochDay","breakfastCount","lunchCount","dinnerCount","totalMeals","note"], data.meals || []);
   writeTab(ss, "Bajar", ["id","date","dateEpochDay","itemTitle","amount","bankId","bankName","quantityNote"], data.bajar || []);
+  writeTab(ss, "Transfers", ["id","date","dateEpochDay","fromBankId","fromBankName","toBankId","toBankName","amount","note"], data.transfers || []);
   return ContentService.createTextOutput(JSON.stringify({status: "ok"})).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -299,7 +339,8 @@ function doGet(e) {
     banks: readTab(ss, "Banks"),
     transactions: readTab(ss, "Transactions"),
     meals: readTab(ss, "Meals"),
-    bajar: readTab(ss, "Bajar")
+    bajar: readTab(ss, "Bajar"),
+    transfers: readTab(ss, "Transfers")
   };
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
 }

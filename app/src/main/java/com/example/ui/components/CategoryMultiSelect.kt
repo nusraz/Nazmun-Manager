@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -50,7 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 
 internal fun filterSimilarCategories(categories: List<String>, query: String): List<String> {
     val q = query.trim().lowercase()
@@ -319,6 +320,8 @@ fun AddCategoryDialog(
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
+        withFrameNanos { }
+        delay(80)
         focusRequester.requestFocus()
     }
 

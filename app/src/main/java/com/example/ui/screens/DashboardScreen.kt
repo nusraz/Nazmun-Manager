@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.ShoppingBasket
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -171,6 +172,16 @@ private sealed interface RecentFeedItem {
         override val createdMillis: Long,
         override val key: String,
     ) : RecentFeedItem
+
+    @Immutable
+    data class Transfer(
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayAmount: String,
+        override val epochDay: Long,
+        override val createdMillis: Long,
+        override val key: String,
+    ) : RecentFeedItem
 }
 
 @Composable
@@ -249,8 +260,8 @@ fun DashboardScreen(
         }
     }
 
-    val recentItems = remember(bundle.transactions, bundle.bajar, bundle.meals) {
-        val list = ArrayList<RecentFeedItem>(14)
+    val recentItems = remember(bundle.transactions, bundle.bajar, bundle.meals, bundle.transfers) {
+        val list = ArrayList<RecentFeedItem>(18)
         bundle.transactions.take(6).forEach { tx ->
             val isInc = tx.type == TransactionType.INCOME.name
             val shortDate = DateUtils.epochDayToShortDate(tx.dateEpochDay)
@@ -287,6 +298,22 @@ fun DashboardScreen(
                 key = "meal_${m.id}"
             )
         }
+        bundle.transfers.take(4).forEach { tr ->
+            val shortDate = DateUtils.epochDayToShortDate(tr.dateEpochDay)
+            val sub = if (!tr.note.isNullOrBlank()) {
+                "$shortDate • ${tr.fromBankName} ➔ ${tr.toBankName} • ${tr.note}"
+            } else {
+                "$shortDate • ${tr.fromBankName} ➔ ${tr.toBankName}"
+            }
+            list += RecentFeedItem.Transfer(
+                displayTitle = "Inter Transfer",
+                displaySubtitle = sub,
+                displayAmount = DateUtils.formatMoney(tr.amount),
+                epochDay = tr.dateEpochDay,
+                createdMillis = tr.createdAt.epochMillisFast,
+                key = "transfer_${tr.id}"
+            )
+        }
         list.sortedWith(
             compareByDescending<RecentFeedItem> { it.epochDay }
                 .thenByDescending { it.createdMillis }
@@ -306,6 +333,10 @@ fun DashboardScreen(
     val expensePainter = rememberVectorPainter(Icons.Rounded.ArrowUpward)
     val mealPainter = rememberVectorPainter(Icons.Rounded.Restaurant)
     val bajarPainter = rememberVectorPainter(Icons.Rounded.ShoppingBasket)
+    val transferPainter = rememberVectorPainter(Icons.Rounded.SwapHoriz)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val transferColorFilter = remember(primaryColor) { ColorFilter.tint(primaryColor) }
+    val transferBadgeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -707,6 +738,7 @@ fun DashboardScreen(
                         is RecentFeedItem.Tx -> if (item.isIncome) incomePainter to IncomeColorFilter else expensePainter to ExpenseColorFilter
                         is RecentFeedItem.Bajar -> bajarPainter to BajarColorFilter
                         is RecentFeedItem.Meal -> mealPainter to MealColorFilter
+                        is RecentFeedItem.Transfer -> transferPainter to transferColorFilter
                     }
                     RecentItemRow(
                         item = item,
@@ -716,7 +748,9 @@ fun DashboardScreen(
                         surfaceColor = surfaceColor,
                         borderColor = borderColor,
                         titleColor = onSurfaceColor,
-                        mutedColor = mutedColor
+                        mutedColor = mutedColor,
+                        transferTint = primaryColor,
+                        transferBg = transferBadgeBg
                     )
                 }
             }
@@ -926,16 +960,20 @@ private fun RecentItemRow(
     borderColor: Color,
     titleColor: Color,
     mutedColor: Color,
+    transferTint: Color,
+    transferBg: Color,
 ) {
     val tint = when (item) {
         is RecentFeedItem.Tx -> if (item.isIncome) IncomeGreen else ExpenseCoral
         is RecentFeedItem.Bajar -> BajarAmber
         is RecentFeedItem.Meal -> MealTeal
+        is RecentFeedItem.Transfer -> transferTint
     }
     val bg = when (item) {
         is RecentFeedItem.Tx -> if (item.isIncome) IncomeGreenBg else ExpenseCoralBg
         is RecentFeedItem.Bajar -> BajarAmberBg
         is RecentFeedItem.Meal -> MealTealBg
+        is RecentFeedItem.Transfer -> transferBg
     }
 
     Row(

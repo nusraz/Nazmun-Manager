@@ -20,12 +20,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.core.content.res.ResourcesCompat
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
@@ -108,11 +108,13 @@ import com.example.viewmodel.LedgerDataBundle
 import com.example.viewmodel.LedgerViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class NavDestination(
     val route: String,
@@ -143,26 +145,58 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    var isAuthReady by remember { mutableStateOf(false) }
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(null) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    LaunchedEffect(Unit) {
+        currentUser = withContext(Dispatchers.IO) {
+            runCatching { ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) }
+            runCatching { ResourcesCompat.getFont(context, R.font.inter) }
+            runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono) }
+            Firebase.auth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        isAuthReady = true
     }
 
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    DisposableEffect(isAuthReady) {
+        if (!isAuthReady) {
+            onDispose {}
+        } else {
+            val auth = Firebase.auth
+            val latest = auth.currentUser
+            if (currentUser?.uid != latest?.uid) {
+                currentUser = latest
+            }
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                val updated = firebaseAuth.currentUser
+                if (currentUser?.uid != updated?.uid) {
+                    currentUser = updated
+                }
+            }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
+        }
+    }
+
+    if (!isAuthReady) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
     } else {
-        key(user.uid) {
-            HisabKhataMain(
-                currentUserId = user.uid,
-                userName = user.displayName ?: user.email,
-                onSignedOut = { currentUser = null }
-            )
+        val user = currentUser
+        if (user == null) {
+            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        } else {
+            key(user.uid) {
+                HisabKhataMain(
+                    currentUserId = user.uid,
+                    userName = user.displayName ?: user.email,
+                    onSignedOut = { currentUser = null }
+                )
+            }
         }
     }
 }
@@ -175,7 +209,9 @@ private fun HisabKhataMain(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManagerProvider = remember(context) {
+        lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(context) }
+    }
 
     val viewModel: LedgerViewModel = viewModel(
         key = currentUserId,
@@ -184,10 +220,8 @@ private fun HisabKhataMain(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
                 LedgerViewModel(
-                    repository = LedgerRepository(db),
+                    repository = LedgerRepository(app),
                     sheetsRepo = GoogleSheetsSyncRepository(app),
                     categoryRepo = com.example.data.CategoryRepository(app),
                     currentUserId = currentUserId
@@ -267,7 +301,6 @@ private fun HisabKhataMain(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
-                    .imePadding()
             ) {
                 if (useRail) {
                     AppNavRail(
@@ -311,7 +344,7 @@ private fun HisabKhataMain(
                                         Spacer(modifier = Modifier.height(16.dp))
                                         Button(
                                             onClick = {
-                                                signOutUser(credentialManager, scope, onSignedOut)
+                                                signOutUser(credentialManagerProvider.value, scope, onSignedOut)
                                             }
                                         ) {
                                             Text("Sign Out & Retry")
@@ -356,8 +389,8 @@ private fun HisabKhataMain(
                                     }
                                 }
                                 val onOpenSheetsDialog = remember { { showSheetsDialog = true } }
-                                val onSignOut = remember(credentialManager, scope, onSignedOut) {
-                                    { signOutUser(credentialManager, scope, onSignedOut) }
+                                val onSignOut = remember(credentialManagerProvider, scope, onSignedOut) {
+                                    { signOutUser(credentialManagerProvider.value, scope, onSignedOut) }
                                 }
                                 val onSaveTx = remember(viewModel) {
                                     { type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount?, note: String?, day: Long, done: () -> Unit ->
@@ -393,6 +426,17 @@ private fun HisabKhataMain(
                                     }
                                 }
                                 val onDeleteBajar = remember(viewModel) { { id: String -> viewModel.deleteBajar(id) } }
+                                val onSaveTransfer = remember(viewModel) {
+                                    { from: com.example.model.BankAccount?, to: com.example.model.BankAccount?, amt: Double, note: String?, day: Long, done: () -> Unit ->
+                                        viewModel.addTransfer(from, to, amt, note, day, done)
+                                    }
+                                }
+                                val onUpdateTransfer = remember(viewModel) {
+                                    { id: String, from: com.example.model.BankAccount?, to: com.example.model.BankAccount?, amt: Double, note: String?, day: Long ->
+                                        viewModel.updateTransfer(id, from, to, amt, note, day)
+                                    }
+                                }
+                                val onDeleteTransfer = remember(viewModel) { { id: String -> viewModel.deleteTransfer(id) } }
                                 val onSelectEpochDay = remember(viewModel) { { d: Long -> viewModel.setEpochDay(d) } }
                                 val onShiftYear = remember(viewModel) { { delta: Int -> viewModel.shiftYear(delta) } }
                                 val onSelectRangeStart = remember(viewModel) { { d: Long -> viewModel.setRangeStartEpochDay(d) } }
@@ -449,7 +493,8 @@ private fun HisabKhataMain(
                                                 onAddBank = onAddBank,
                                                 onSaveTransaction = onSaveTx,
                                                 onSaveMeal = onSaveMeal,
-                                                onSaveBajar = onSaveBajar
+                                                onSaveBajar = onSaveBajar,
+                                                onSaveTransfer = onSaveTransfer
                                             )
                                         }
 
@@ -481,7 +526,9 @@ private fun HisabKhataMain(
                                                 onUpdateMeal = onUpdateMeal,
                                                 onDeleteMeal = onDeleteMeal,
                                                 onUpdateBajar = onUpdateBajar,
-                                                onDeleteBajar = onDeleteBajar
+                                                onDeleteBajar = onDeleteBajar,
+                                                onUpdateTransfer = onUpdateTransfer,
+                                                onDeleteTransfer = onDeleteTransfer
                                             )
                                         }
 
@@ -529,7 +576,8 @@ private fun HisabKhataMain(
                                                 transactions = bundle.transactions,
                                                 meals = bundle.meals,
                                                 bajar = bundle.bajar,
-                                                bankSummaries = bundle.bankSummaries
+                                                bankSummaries = bundle.bankSummaries,
+                                                transfers = bundle.transfers
                                             )
                                         }
                                     )

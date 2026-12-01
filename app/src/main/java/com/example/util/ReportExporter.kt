@@ -10,6 +10,7 @@ import com.example.model.BankSummary
 import com.example.model.FinanceTransaction
 import com.example.model.MealLog
 import com.example.model.TransactionType
+import com.example.model.TransferLog
 import java.io.File
 
 object ReportExporter {
@@ -25,9 +26,11 @@ object ReportExporter {
         transactions: List<FinanceTransaction>,
         meals: List<MealLog>,
         bajar: List<BajarLog>,
+        transfers: List<TransferLog> = emptyList(),
     ): String {
         val totalExpense = generalExpense + bajarExpense
         val net = income - totalExpense
+        val totalTransferAmt = transfers.sumOf { it.amount }
         return buildString {
             appendLine("Nazmun Manager Report — $periodTitle")
             appendLine("====================================")
@@ -36,6 +39,7 @@ object ReportExporter {
             appendLine("Bajar Expense:     ${DateUtils.formatMoney(bajarExpense)}")
             appendLine("Total Outflow:     ${DateUtils.formatMoney(totalExpense)}")
             appendLine("Net Balance:       ${DateUtils.formatMoney(net, showSign = true)}")
+            appendLine("Inter Transfer:    ${DateUtils.formatMoney(totalTransferAmt)} (${transfers.size} transfers, neutral)")
             appendLine()
             appendLine("Meal & Bajar Hishab")
             appendLine("------------------------------------")
@@ -50,7 +54,7 @@ object ReportExporter {
                 }
                 appendLine()
             }
-            appendLine("Entries: ${transactions.size} transactions, ${meals.size} meal days, ${bajar.size} bajar entries")
+            appendLine("Entries: ${transactions.size} transactions, ${meals.size} meal days, ${bajar.size} bajar entries, ${transfers.size} inter transfers")
         }
     }
 
@@ -74,6 +78,7 @@ object ReportExporter {
         meals: List<MealLog>,
         bajar: List<BajarLog>,
         bankSummaries: List<BankSummary>,
+        transfers: List<TransferLog> = emptyList(),
     ) {
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
         val safeName = periodTitle.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
@@ -104,6 +109,19 @@ object ReportExporter {
                         escapeCsv(b.bankName),
                         b.amount.toString(),
                         escapeCsv(b.quantityNote.orEmpty())
+                    ).joinToString(",")
+                )
+            }
+            transfers.forEach { tr ->
+                appendLine(
+                    listOf(
+                        "InterTransfer",
+                        DateUtils.epochDayToIsoDate(tr.dateEpochDay),
+                        "TRANSFER",
+                        escapeCsv("${tr.fromBankName} -> ${tr.toBankName}"),
+                        escapeCsv(tr.toBankName),
+                        tr.amount.toString(),
+                        escapeCsv(tr.note.orEmpty())
                     ).joinToString(",")
                 )
             }

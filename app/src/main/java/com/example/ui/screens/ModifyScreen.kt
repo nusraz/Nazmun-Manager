@@ -38,7 +38,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBasket
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -76,7 +76,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
@@ -85,6 +84,7 @@ import com.example.model.FinanceTransaction
 import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.TransactionType
+import com.example.model.TransferLog
 import com.example.model.epochMillisFast
 import com.example.data.CategoryDefaults
 import com.example.ui.components.AdaptiveModalDialog
@@ -127,6 +127,7 @@ enum class ModifyFilter(val label: String) {
     EXPENSE("Expenses"),
     MEAL("Meals"),
     BAJAR("Bajar"),
+    TRANSFERS("Transfers"),
     BANKS("Banks")
 }
 
@@ -184,6 +185,20 @@ private sealed interface ModifiableRow {
     }
 
     @Immutable
+    data class TransferRow(
+        val transfer: TransferLog,
+        override val displayTitle: String,
+        override val displaySubtitle: String,
+        override val displayNote: String?,
+        override val displayAmount: String,
+        override val deleteLabel: String,
+    ) : ModifiableRow {
+        override val sortDay = transfer.dateEpochDay
+        override val sortMillis = transfer.createdAt.epochMillisFast
+        override val uniqueKey = "transfer_${transfer.id}"
+    }
+
+    @Immutable
     data class BankRow(
         val summary: BankSummary,
         override val displayTitle: String,
@@ -212,7 +227,7 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
     }
 
     val list = ArrayList<IndexedModifiableRow>(
-        bundle.transactions.size + bundle.meals.size + bundle.bajar.size + bundle.bankSummaries.size
+        bundle.transactions.size + bundle.meals.size + bundle.bajar.size + bundle.transfers.size + bundle.bankSummaries.size
     )
     bundle.bankSummaries.forEach { bs ->
         val balStr = DateUtils.formatMoney(bs.currentBalance)
@@ -323,6 +338,37 @@ private fun buildIndexedModifiableRows(bundle: LedgerDataBundle): List<IndexedMo
             )
         )
     }
+    bundle.transfers.forEach { tr ->
+        val text = buildString {
+            append(tr.fromBankName.lowercase())
+            append('\n')
+            append(tr.toBankName.lowercase())
+            if (!tr.note.isNullOrBlank()) {
+                append('\n')
+                append(tr.note.lowercase())
+            }
+            append('\n')
+            append(dateLower(tr.dateEpochDay))
+        }
+        val money = DateUtils.formatMoney(tr.amount)
+        val displayDate = DateUtils.epochDayToDisplayDate(tr.dateEpochDay)
+        val sub = "$displayDate • ${tr.fromBankName} ➔ ${tr.toBankName}"
+        val noteText = tr.note?.trim()?.takeIf { it.isNotEmpty() }
+        list.add(
+            IndexedModifiableRow(
+                row = ModifiableRow.TransferRow(
+                    transfer = tr,
+                    displayTitle = "Inter Transfer",
+                    displaySubtitle = sub,
+                    displayNote = noteText,
+                    displayAmount = money,
+                    deleteLabel = "Transfer $money"
+                ),
+                filterCategory = ModifyFilter.TRANSFERS,
+                searchText = text
+            )
+        )
+    }
     list.sortWith(
         compareByDescending<IndexedModifiableRow> { it.row is ModifiableRow.BankRow }
             .thenByDescending { it.row.sortDay }
@@ -361,6 +407,8 @@ fun ModifyScreen(
     onDeleteMeal: (String) -> Unit,
     onUpdateBajar: (String, String, Double, BankAccount?, String?, Long) -> Unit,
     onDeleteBajar: (String) -> Unit,
+    onUpdateTransfer: (String, BankAccount?, BankAccount?, Double, String?, Long) -> Unit,
+    onDeleteTransfer: (String) -> Unit,
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(ModifyFilter.ALL) }
@@ -368,6 +416,7 @@ fun ModifyScreen(
     var editingTx by remember { mutableStateOf<FinanceTransaction?>(null) }
     var editingMeal by remember { mutableStateOf<MealLog?>(null) }
     var editingBajar by remember { mutableStateOf<BajarLog?>(null) }
+    var editingTransfer by remember { mutableStateOf<TransferLog?>(null) }
     var editingBank by remember { mutableStateOf<BankAccount?>(null) }
     var showNewBankInEditor by remember { mutableStateOf(false) }
 
@@ -387,6 +436,7 @@ fun ModifyScreen(
                 is ModifiableRow.TxRow -> editingTx = row.tx
                 is ModifiableRow.MealRow -> editingMeal = row.meal
                 is ModifiableRow.BajarRow -> editingBajar = row.bajar
+                is ModifiableRow.TransferRow -> editingTransfer = row.transfer
                 is ModifiableRow.BankRow -> editingBank = row.summary.bank
             }
         }
@@ -405,6 +455,7 @@ fun ModifyScreen(
     val expensePainter = rememberVectorPainter(Icons.Rounded.ArrowUpward)
     val mealPainter = rememberVectorPainter(Icons.Rounded.Restaurant)
     val bajarPainter = rememberVectorPainter(Icons.Rounded.ShoppingBasket)
+    val transferPainter = rememberVectorPainter(Icons.Rounded.SwapHoriz)
     val bankPainter = rememberVectorPainter(Icons.Rounded.AccountBalance)
     val mfsPainter = rememberVectorPainter(Icons.Rounded.PhoneAndroid)
     val cashPainter = rememberVectorPainter(Icons.Rounded.AccountBalanceWallet)
@@ -413,6 +464,7 @@ fun ModifyScreen(
     val deletePainter = rememberVectorPainter(Icons.Rounded.DeleteOutline)
     val editColorFilter = remember(primaryColor) { ColorFilter.tint(primaryColor) }
     val deleteColorFilter = remember(errorColor) { ColorFilter.tint(errorColor) }
+    val transferBadgeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
     val bankColorFilters = remember { HashMap<String, ColorFilter>(8) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -539,6 +591,12 @@ fun ModifyScreen(
                             rowBg = BajarAmberBg
                             rowFilter = BajarColorFilter
                         }
+                        is ModifiableRow.TransferRow -> {
+                            rowPainter = transferPainter
+                            rowTint = primaryColor
+                            rowBg = transferBadgeBg
+                            rowFilter = editColorFilter
+                        }
                         is ModifiableRow.BankRow -> {
                             val accentKey = row.summary.bank.accentColorKey
                             val accent = bankAccentColors(accentKey).first
@@ -597,6 +655,7 @@ fun ModifyScreen(
                             is ModifiableRow.TxRow -> onDeleteTransaction(target.tx.id)
                             is ModifiableRow.MealRow -> onDeleteMeal(target.meal.id)
                             is ModifiableRow.BajarRow -> onDeleteBajar(target.bajar.id)
+                            is ModifiableRow.TransferRow -> onDeleteTransfer(target.transfer.id)
                             is ModifiableRow.BankRow -> onDeleteBank(target.summary.bank.id)
                         }
                         pendingDelete = null
@@ -649,6 +708,20 @@ fun ModifyScreen(
             onSave = { title, amount, bank, qty, epochDay ->
                 onUpdateBajar(bajar.id, title, amount, bank, qty, epochDay)
                 editingBajar = null
+            }
+        )
+    }
+
+    // Edit Transfer Dialog
+    editingTransfer?.let { tr ->
+        EditTransferDialog(
+            transfer = tr,
+            bankSummaries = bundle.bankSummaries,
+            onDismiss = { editingTransfer = null },
+            onAddNewBank = { showNewBankInEditor = true },
+            onSave = { fromBank, toBank, amount, note, epochDay ->
+                onUpdateTransfer(tr.id, fromBank, toBank, amount, note, epochDay)
+                editingTransfer = null
             }
         )
     }
@@ -1088,6 +1161,103 @@ private fun EditBajarDialog(
                         amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
                         else -> onSave(title.trim(), amt, bank, qty, epochDay)
+                    }
+                }
+            ) { Text("Update") }
+        }
+    )
+}
+
+@Composable
+private fun EditTransferDialog(
+    transfer: TransferLog,
+    bankSummaries: List<BankSummary>,
+    onDismiss: () -> Unit,
+    onAddNewBank: () -> Unit,
+    onSave: (BankAccount?, BankAccount?, Double, String?, Long) -> Unit,
+) {
+    var fromBankId by remember {
+        mutableStateOf<String?>(
+            (bankSummaries.firstOrNull { it.bank.id == transfer.fromBankId }
+                ?: bankSummaries.firstOrNull { it.bank.name == transfer.fromBankName })?.bank?.id
+        )
+    }
+    var toBankId by remember {
+        mutableStateOf<String?>(
+            (bankSummaries.firstOrNull { it.bank.id == transfer.toBankId }
+                ?: bankSummaries.firstOrNull { it.bank.name == transfer.toBankName })?.bank?.id
+        )
+    }
+    var amountText by remember { mutableStateOf(transfer.amount.toString()) }
+    var note by remember { mutableStateOf(transfer.note.orEmpty()) }
+    var epochDay by remember { mutableLongStateOf(transfer.dateEpochDay) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    AdaptiveModalDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 520.dp,
+        title = { Text("Edit Inter Transfer", style = MaterialTheme.typography.titleLarge) },
+        content = {
+            Text("From Account (Source)", style = MaterialTheme.typography.labelMedium)
+            BankSelectorStrip(
+                bankSummaries = bankSummaries,
+                selectedBankId = fromBankId,
+                onSelectBank = { bank ->
+                    fromBankId = if (fromBankId == bank.id) null else bank.id
+                    err = null
+                },
+                onAddNewBank = onAddNewBank
+            )
+
+            Text("To Account (Destination)", style = MaterialTheme.typography.labelMedium)
+            BankSelectorStrip(
+                bankSummaries = bankSummaries,
+                selectedBankId = toBankId,
+                onSelectBank = { bank ->
+                    toBankId = if (toBankId == bank.id) null else bank.id
+                    err = null
+                },
+                onAddNewBank = onAddNewBank
+            )
+
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { amountText = it; err = null },
+                label = { Text("Transfer Amount (৳)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note (Optional)") },
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            DatePickerField(epochDay = epochDay, onDateSelected = { epochDay = it })
+
+            if (err != null) {
+                Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        buttons = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    val amt = amountText.toDoubleOrNull()
+                    val fromBank = bankSummaries.firstOrNull { it.bank.id == fromBankId }?.bank
+                    val toBank = bankSummaries.firstOrNull { it.bank.id == toBankId }?.bank
+                    when {
+                        fromBank == null -> err = "Please select a source account."
+                        toBank == null -> err = "Please select a destination account."
+                        fromBank.id == toBank.id -> err = "Source and destination accounts must be different."
+                        amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
+                        amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
+                        else -> onSave(fromBank, toBank, amt, note, epochDay)
                     }
                 }
             ) { Text("Update") }

@@ -201,6 +201,14 @@ object DateUtils {
         monthYearFmtLocal.get()!!.format(cal.time)
     }
 
+    fun yearMonthStartEpochDay(yearMonth: String): Long {
+        val dashIdx = yearMonth.indexOf('-')
+        if (dashIdx <= 0 || dashIdx >= yearMonth.length - 1) return currentMonthStartEpochDay()
+        val y = yearMonth.substring(0, dashIdx).toIntOrNull() ?: return currentMonthStartEpochDay()
+        val m = ((yearMonth.substring(dashIdx + 1).toIntOrNull() ?: 1) - 1).coerceIn(0, 11)
+        return calendarToEpochDay(y, m, 1)
+    }
+
     fun formatMoney(amount: Double, showSign: Boolean = false): String {
         val absFormatted = formatGroupedNumber(amount, 2)
         return when {

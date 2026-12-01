@@ -62,6 +62,7 @@ import com.example.model.MealLog
 import com.example.model.ReportCategoryFilter
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
+import com.example.model.TransferLog
 import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.CategoryDetailsBottomSheet
 import com.example.ui.components.DatePickerField
@@ -74,6 +75,7 @@ import com.example.ui.components.OutflowCategoryCard
 import com.example.ui.components.PdfStatementActionsCard
 import com.example.ui.components.StatementLedgerRowCard
 import com.example.ui.components.StatementMealRowCard
+import com.example.ui.components.StatementTransferRowCard
 import com.example.ui.components.fastBgRect
 import com.example.ui.components.fastCardSurface
 import com.example.ui.components.rememberFastCardMetrics
@@ -101,6 +103,7 @@ private data class ComputedReportState(
     val filteredTx: List<FinanceTransaction>,
     val filteredBajar: List<BajarLog>,
     val filteredMeals: List<MealLog>,
+    val filteredTransfers: List<TransferLog>,
     val statement: FinancialStatementData,
 )
 
@@ -140,6 +143,20 @@ private fun computeReportState(
             ReportPeriodMode.RANGE -> m.dateEpochDay in effectiveStart..effectiveEnd
         }
     }
+    val filteredTransfers = bundle.transfers.filter { tr ->
+        when (mode) {
+            ReportPeriodMode.DAY -> tr.dateEpochDay == selectedEpochDay
+            ReportPeriodMode.MONTH -> tr.yearMonth == selectedYearMonth
+            ReportPeriodMode.YEAR -> tr.year == selectedYear
+            ReportPeriodMode.RANGE -> tr.dateEpochDay in effectiveStart..effectiveEnd
+        }
+    }
+    val periodStartEpochDay = when (mode) {
+        ReportPeriodMode.DAY -> selectedEpochDay
+        ReportPeriodMode.MONTH -> DateUtils.yearMonthStartEpochDay(selectedYearMonth)
+        ReportPeriodMode.YEAR -> DateUtils.calendarToEpochDay(selectedYear.toInt(), 0, 1)
+        ReportPeriodMode.RANGE -> effectiveStart
+    }
     val statement = StatementBuilder.build(
         periodMode = mode,
         periodTitle = periodTitle,
@@ -147,13 +164,19 @@ private fun computeReportState(
         transactions = filteredTx,
         bajar = filteredBajar,
         meals = filteredMeals,
+        transfers = filteredTransfers,
         bankSummaries = bundle.bankSummaries,
-        categoryFilter = categoryFilter
+        categoryFilter = categoryFilter,
+        periodStartEpochDay = periodStartEpochDay,
+        allTransactions = bundle.transactions,
+        allBajar = bundle.bajar,
+        allTransfers = bundle.transfers
     )
     return ComputedReportState(
         filteredTx = filteredTx,
         filteredBajar = filteredBajar,
         filteredMeals = filteredMeals,
+        filteredTransfers = filteredTransfers,
         statement = statement
     )
 }
@@ -226,6 +249,7 @@ fun ReportsScreen(
     val filteredTx = baseReport.filteredTx
     val filteredBajar = baseReport.filteredBajar
     val filteredMeals = baseReport.filteredMeals
+    val filteredTransfers = baseReport.filteredTransfers
     val statement = remember(baseReport, categoryFilter) {
         StatementBuilder.applyCategoryFilter(baseReport.statement, categoryFilter)
     }
@@ -236,6 +260,7 @@ fun ReportsScreen(
     var showAllStatementEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     var showAllMealEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     var showAllLoanEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
+    var showAllTransferEntries by remember(mode, categoryFilter, periodTitle) { mutableStateOf(false) }
     val visibleOutflowCategories = remember(statement.categoryBreakdowns, showAllOutflowCategories) {
         if (showAllOutflowCategories) statement.categoryBreakdowns else statement.categoryBreakdowns.take(3)
     }
@@ -250,6 +275,9 @@ fun ReportsScreen(
     }
     val visibleLoanRows = remember(statement.loanRows, showAllLoanEntries) {
         if (showAllLoanEntries) statement.loanRows else statement.loanRows.take(3)
+    }
+    val visibleTransferRows = remember(statement.transferRows, showAllTransferEntries) {
+        if (showAllTransferEntries) statement.transferRows else statement.transferRows.take(3)
     }
     val listState = rememberLazyListState()
     val smoothScroll = rememberSmoothScrollConnection(listState)
@@ -427,7 +455,9 @@ fun ReportsScreen(
                 )
             }
 
-            val includeEntries = categoryFilter != ReportCategoryFilter.MEALS && categoryFilter != ReportCategoryFilter.LOAN
+            val includeEntries = categoryFilter != ReportCategoryFilter.MEALS &&
+                categoryFilter != ReportCategoryFilter.LOAN &&
+                categoryFilter != ReportCategoryFilter.INTER_TRANSFER
             val includeCashflowComparison = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.ENTRIES
             val includeExpenses = categoryFilter == ReportCategoryFilter.ALL ||
                 categoryFilter == ReportCategoryFilter.ENTRIES ||
@@ -437,6 +467,7 @@ fun ReportsScreen(
                 categoryFilter == ReportCategoryFilter.INCOME
             val includeMeals = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.MEALS
             val includeLoanStatement = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.LOAN
+            val includeTransferStatement = categoryFilter == ReportCategoryFilter.ALL || categoryFilter == ReportCategoryFilter.INTER_TRANSFER
 
             // Visual Bar Chart Card (shown when full entries are included)
             if (includeCashflowComparison) {
@@ -493,6 +524,7 @@ fun ReportsScreen(
                             ReportCategoryFilter.KHOROCH -> "Expenses Summary"
                             ReportCategoryFilter.LOAN -> "Loan Summary"
                             ReportCategoryFilter.MEALS -> "Meal Summary"
+                            ReportCategoryFilter.INTER_TRANSFER -> "Inter Transfer Summary"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = titleColor
@@ -506,8 +538,14 @@ fun ReportsScreen(
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
                                 "Net Savings / Balance",
-                                statement.formattedNetCashflow,
-                                if (statement.netCashflow >= 0) IncomeGreen else ExpenseCoral,
+                                DateUtils.formatMoney(statement.totalBankBalance),
+                                if (statement.totalBankBalance >= 0) IncomeGreen else ExpenseCoral,
+                                mutedColor
+                            )
+                            ReportMetricLine(
+                                "Inter Transfer",
+                                statement.formattedTotalTransfers,
+                                primaryColor,
                                 mutedColor
                             )
                             ReportMetricLine(
@@ -552,6 +590,22 @@ fun ReportsScreen(
                         }
                         ReportCategoryFilter.MEALS -> {
                             ReportMetricLine("Bajar Expenses", statement.formattedBajarExpense, BajarAmber, mutedColor)
+                        }
+                        ReportCategoryFilter.INTER_TRANSFER -> {
+                            ReportMetricLine("Total Inter Transfers", statement.formattedTotalTransfers, primaryColor, mutedColor)
+                            ReportMetricLine("Transfer Count", "${statement.transferRows.size} transfers", titleColor, mutedColor)
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            ReportMetricLine(
+                                "Original Available Balance",
+                                DateUtils.formatMoney(statement.totalBankBalance),
+                                primaryColor,
+                                mutedColor
+                            )
+                            FastText(
+                                text = "Inter-bank transfers move funds between accounts without counting as income or expenses.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = mutedColor
+                            )
                         }
                     }
                     if (includeMeals) {
@@ -778,6 +832,48 @@ fun ReportsScreen(
                 }
             }
 
+            // Inter Transfer Statement Section (below Loan Statement, 3 items + View More)
+            if (includeTransferStatement) {
+                item(key = "transfer_header", contentType = "section_header") {
+                    ReportSectionHeader(
+                        title = "Inter Transfer Statement",
+                        countLabel = "${statement.transferRows.size} items",
+                        titleColor = titleColor,
+                        pillBg = countPillBg,
+                        pillTextColor = mutedColor,
+                        cornerRadius = cardMetrics.corner8
+                    )
+                }
+                if (statement.transferRows.isEmpty()) {
+                    item(key = "empty_transfer", contentType = "empty") {
+                        EmptyStatementCard(periodTitle = periodTitle)
+                    }
+                } else {
+                    items(
+                        items = visibleTransferRows,
+                        key = { "transfer_${it.id}" },
+                        contentType = { "transfer_row" }
+                    ) { row ->
+                        StatementTransferRowCard(transfer = row, metrics = cardMetrics)
+                    }
+                    if (statement.transferRows.size > 3) {
+                        item(key = "transfer_toggle", contentType = "toggle_button") {
+                            ReportViewMoreButton(
+                                expanded = showAllTransferEntries,
+                                remainingCount = statement.transferRows.size - 3,
+                                bg = primarySoftBg,
+                                border = primarySoftBorder,
+                                tint = primaryColor,
+                                cornerRadius = cardMetrics.corner14,
+                                stroke = cardMetrics.stroke1,
+                                tag = if (showAllTransferEntries) "transfer_statement_show_less_button" else "transfer_statement_view_more_button",
+                                onClick = { showAllTransferEntries = !showAllTransferEntries }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Live Bank Balances Snapshot
             if (categoryFilter != ReportCategoryFilter.MEALS && statement.bankRows.isNotEmpty()) {
                 item(key = "banks_header", contentType = "section_header") {
@@ -839,22 +935,28 @@ fun ReportsScreen(
                                         val exportTx = when (categoryFilter) {
                                             ReportCategoryFilter.INCOME -> filteredTx.filter { it.type == TransactionType.INCOME.name }
                                             ReportCategoryFilter.KHOROCH -> filteredTx.filter { it.type != TransactionType.INCOME.name }
-                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            ReportCategoryFilter.LOAN -> filteredTx.filter { it.category.contains("loan", ignoreCase = true) }
+                                            ReportCategoryFilter.MEALS,
+                                            ReportCategoryFilter.INTER_TRANSFER -> emptyList()
                                             else -> filteredTx
                                         }
                                         val exportBajar = when (categoryFilter) {
                                             ReportCategoryFilter.INCOME,
-                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            ReportCategoryFilter.LOAN,
+                                            ReportCategoryFilter.MEALS,
+                                            ReportCategoryFilter.INTER_TRANSFER -> emptyList()
                                             else -> filteredBajar
                                         }
                                         val exportMeals = if (includeMeals) filteredMeals else emptyList()
+                                        val exportTransfers = if (includeTransferStatement) filteredTransfers else emptyList()
                                         ReportExporter.exportCsvAndShare(
                                             context = context,
                                             periodTitle = periodTitle,
                                             transactions = exportTx,
                                             meals = exportMeals,
                                             bajar = exportBajar,
-                                            bankSummaries = bundle.bankSummaries
+                                            bankSummaries = bundle.bankSummaries,
+                                            transfers = exportTransfers
                                         )
                                     }
                                 )
@@ -880,15 +982,20 @@ fun ReportsScreen(
                                         val exportTx = when (categoryFilter) {
                                             ReportCategoryFilter.INCOME -> filteredTx.filter { it.type == TransactionType.INCOME.name }
                                             ReportCategoryFilter.KHOROCH -> filteredTx.filter { it.type != TransactionType.INCOME.name }
-                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            ReportCategoryFilter.LOAN -> filteredTx.filter { it.category.contains("loan", ignoreCase = true) }
+                                            ReportCategoryFilter.MEALS,
+                                            ReportCategoryFilter.INTER_TRANSFER -> emptyList()
                                             else -> filteredTx
                                         }
                                         val exportBajar = when (categoryFilter) {
                                             ReportCategoryFilter.INCOME,
-                                            ReportCategoryFilter.MEALS -> emptyList()
+                                            ReportCategoryFilter.LOAN,
+                                            ReportCategoryFilter.MEALS,
+                                            ReportCategoryFilter.INTER_TRANSFER -> emptyList()
                                             else -> filteredBajar
                                         }
                                         val exportMeals = if (includeMeals) filteredMeals else emptyList()
+                                        val exportTransfers = if (includeTransferStatement) filteredTransfers else emptyList()
                                         val summary = ReportExporter.buildTextSummary(
                                             periodTitle = periodTitle,
                                             income = statement.totalIncome,
@@ -899,7 +1006,8 @@ fun ReportsScreen(
                                             bankSummaries = bundle.bankSummaries,
                                             transactions = exportTx,
                                             meals = exportMeals,
-                                            bajar = exportBajar
+                                            bajar = exportBajar,
+                                            transfers = exportTransfers
                                         )
                                         ReportExporter.shareTextReport(context, periodTitle, summary)
                                     }

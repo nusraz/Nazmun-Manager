@@ -1,5 +1,6 @@
 package com.example.ui.auth
 
+import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,22 +38,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.withFrameNanos
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AuthScreen(onAuthSuccess: () -> Unit) {
@@ -60,25 +67,48 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
     val activity = remember(context) { context.findActivity() }
     val composeScope = rememberCoroutineScope()
     val authScope = (activity as? ComponentActivity)?.lifecycleScope ?: composeScope
-    val credentialManager = remember(context) { CredentialManager.create(activity ?: context) }
+    val credentialManagerProvider = remember(context, activity) {
+        lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(activity ?: context) }
+    }
+    val heroBitmap by produceState<ImageBitmap?>(initialValue = null, context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val res = context.resources
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeResource(res, com.example.R.drawable.img_ledger_hero, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 1080) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeResource(res, com.example.R.drawable.img_ledger_hero, decodeOpts)
+                    ?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingAuto by remember { mutableStateOf(true) }
+    var isCheckingAuto by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingAuto = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                isCheckingAuto = false
-            },
-            scope = authScope
-        )
+        withFrameNanos { }
+        delay(350)
+        if (!isLoading) {
+            isCheckingAuto = true
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManagerProvider.value,
+                onAuthSuccess = {
+                    isCheckingAuto = false
+                    onAuthSuccess()
+                },
+                onUnauthenticated = {
+                    isCheckingAuto = false
+                },
+                scope = authScope
+            )
+        }
     }
 
     Box(
@@ -128,15 +158,26 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                Image(
-                    painter = painterResource(id = com.example.R.drawable.img_ledger_hero),
-                    contentDescription = "Nazmun Manager ledger, bank cards, and grocery basket illustration",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                )
+                val loadedHero = heroBitmap
+                if (loadedHero != null) {
+                    Image(
+                        bitmap = loadedHero,
+                        contentDescription = "Nazmun Manager ledger, bank cards, and grocery basket illustration",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(20.dp))
 
@@ -197,7 +238,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         isLoading = true
                         onGoogleSignInClicked(
                             context = context,
-                            credentialManager = credentialManager,
+                            credentialManager = credentialManagerProvider.value,
                             onAuthSuccess = {
                                 isLoading = false
                                 onAuthSuccess()

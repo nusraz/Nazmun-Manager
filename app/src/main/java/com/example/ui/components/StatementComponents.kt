@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,6 +79,7 @@ import com.example.util.FinancialStatementData
 import com.example.util.StatementEntryKind
 import com.example.util.StatementLedgerRow
 import com.example.util.StatementMealRow
+import com.example.util.StatementTransferRow
 
 @Composable
 fun PdfStatementActionsCard(
@@ -94,15 +96,17 @@ fun PdfStatementActionsCard(
         selectedCategory,
         statement.periodTitle,
         statement.ledgerRows.size,
-        statement.meals.size
+        statement.meals.size,
+        statement.transferRows.size
     ) {
         when (selectedCategory) {
-            ReportCategoryFilter.ALL -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger & ${statement.meals.size} meal entries"
+            ReportCategoryFilter.ALL -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger, ${statement.meals.size} meals, ${statement.transferRows.size} transfers"
             ReportCategoryFilter.ENTRIES -> "${statement.periodTitle} • ${statement.ledgerRows.size} ledger entries"
             ReportCategoryFilter.INCOME -> "${statement.periodTitle} • ${statement.ledgerRows.size} income entries"
             ReportCategoryFilter.KHOROCH -> "${statement.periodTitle} • ${statement.ledgerRows.size} expense entries"
             ReportCategoryFilter.LOAN -> "${statement.periodTitle} • ${statement.ledgerRows.size} loan entries"
             ReportCategoryFilter.MEALS -> "${statement.periodTitle} • ${statement.meals.size} meal days"
+            ReportCategoryFilter.INTER_TRANSFER -> "${statement.periodTitle} • ${statement.transferRows.size} inter transfers"
         }
     }
 
@@ -180,6 +184,7 @@ fun PdfStatementActionsCard(
                         ReportCategoryFilter.KHOROCH -> Icons.Rounded.ArrowUpward
                         ReportCategoryFilter.LOAN -> Icons.Rounded.AccountBalance
                         ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
+                        ReportCategoryFilter.INTER_TRANSFER -> Icons.Rounded.SwapHoriz
                     },
                     contentDescription = null,
                     tint = when (selectedCategory) {
@@ -267,6 +272,7 @@ fun PdfStatementActionsCard(
                                             ReportCategoryFilter.KHOROCH -> Icons.Rounded.ArrowUpward
                                             ReportCategoryFilter.LOAN -> Icons.Rounded.AccountBalance
                                             ReportCategoryFilter.MEALS -> Icons.Rounded.RestaurantMenu
+                                            ReportCategoryFilter.INTER_TRANSFER -> Icons.Rounded.SwapHoriz
                                         },
                                         contentDescription = null,
                                         tint = when {
@@ -488,6 +494,73 @@ fun StatementMealRowCard(
                 modifier = Modifier.widthIn(max = 110.dp)
             )
         }
+    }
+}
+
+@Composable
+fun StatementTransferRowCard(
+    transfer: StatementTransferRow,
+    metrics: FastCardMetrics = rememberFastCardMetrics(),
+) {
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fastCardSurface(surfaceColor, borderColor, metrics.corner14, metrics.stroke1)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .fastBgRect(MaterialTheme.colorScheme.primaryContainer, metrics.corner6)
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                FastText(
+                    text = "TRANSFER",
+                    style = MonoLabelSmallNormal,
+                    color = primaryColor
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+            AutoFitAmountText(
+                text = transfer.formattedAmount,
+                style = MonoTitleSmallBold,
+                color = primaryColor,
+                modifier = Modifier.widthIn(max = 156.dp),
+                textAlign = TextAlign.End
+            )
+        }
+
+        FastText(
+            text = transfer.transferLabel,
+            style = MaterialTheme.typography.titleSmall,
+            color = titleColor
+        )
+
+        if (!transfer.note.isNullOrBlank()) {
+            FastText(
+                text = transfer.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor
+            )
+        }
+
+        FastText(
+            text = transfer.dateLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = mutedColor
+        )
     }
 }
 

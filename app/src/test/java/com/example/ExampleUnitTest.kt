@@ -629,4 +629,211 @@ class ExampleUnitTest {
         assertTrue(expensesOnly.incomeCategoryBreakdowns.isEmpty())
         assertEquals(1, expensesOnly.categoryBreakdowns.size)
     }
+
+    @Test
+    fun multiBankBalances_recalculateAccurately_withInterTransfers() {
+        val cash = BankAccount(
+            id = "cash_1",
+            name = "Cash",
+            accountType = BankAccountType.CASH.name,
+            openingBalance = 5000.0
+        )
+        val bkash = BankAccount(
+            id = "bkash_1",
+            name = "bKash",
+            accountType = BankAccountType.MFS.name,
+            openingBalance = 2000.0
+        )
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t1",
+                type = TransactionType.INCOME.name,
+                amount = 15000.0,
+                bankId = "bkash_1",
+                bankName = "bKash"
+            ),
+            FinanceTransaction(
+                id = "t2",
+                type = TransactionType.EXPENSE.name,
+                amount = 1200.0,
+                bankId = "cash_1",
+                bankName = "Cash"
+            )
+        )
+        val bajar = listOf(
+            BajarLog(
+                id = "b1",
+                itemTitle = "Chal & Fish",
+                amount = 850.0,
+                bankId = "cash_1",
+                bankName = "Cash"
+            )
+        )
+        val transfers = listOf(
+            com.example.model.TransferLog(
+                id = "tr1",
+                fromBankId = "bkash_1",
+                fromBankName = "bKash",
+                toBankId = "cash_1",
+                toBankName = "Cash",
+                amount = 3000.0,
+                note = "Cash out from bKash"
+            )
+        )
+
+        val bundle = LedgerDataBundle(
+            banks = listOf(cash, bkash),
+            transactions = txs,
+            meals = emptyList(),
+            bajar = bajar,
+            transfers = transfers
+        )
+
+        val cashSummary = bundle.bankSummaries.first { it.bank.id == "cash_1" }
+        val bkashSummary = bundle.bankSummaries.first { it.bank.id == "bkash_1" }
+
+        assertEquals(5950.0, cashSummary.currentBalance, 0.01)
+        assertEquals(14000.0, bkashSummary.currentBalance, 0.01)
+        // Total across all banks remains unchanged by inter-bank transfer
+        assertEquals(19950.0, bundle.totalBalanceAllBanks, 0.01)
+    }
+
+    @Test
+    fun statementBuilder_excludesInterTransfersFromIncomeAndExpenses_andReconcilesBalance() {
+        val novStart = DateUtils.calendarToEpochDay(2026, 10, 1)
+        val octDay = DateUtils.calendarToEpochDay(2026, 9, 15)
+        val novDay = DateUtils.calendarToEpochDay(2026, 10, 10)
+
+        val cash = BankAccount(id = "cash_1", name = "Cash", openingBalance = 1000.0)
+        val bank = BankAccount(id = "bank_1", name = "DBBL", openingBalance = 4000.0)
+
+        val allTx = listOf(
+            FinanceTransaction(
+                id = "t_oct",
+                type = TransactionType.INCOME.name,
+                amount = 2000.0,
+                category = "Salary",
+                bankId = "bank_1",
+                bankName = "DBBL",
+                dateEpochDay = octDay,
+                yearMonth = "2026-10",
+                year = 2026L
+            ),
+            FinanceTransaction(
+                id = "t_nov",
+                type = TransactionType.EXPENSE.name,
+                amount = 500.0,
+                category = "Transport",
+                bankId = "cash_1",
+                bankName = "Cash",
+                dateEpochDay = novDay,
+                yearMonth = "2026-11",
+                year = 2026L
+            )
+        )
+        val transfers = listOf(
+            com.example.model.TransferLog(
+                id = "tr_nov",
+                fromBankId = "bank_1",
+                fromBankName = "DBBL",
+                toBankId = "cash_1",
+                toBankName = "Cash",
+                amount = 1500.0,
+                dateEpochDay = novDay,
+                yearMonth = "2026-11",
+                year = 2026L
+            )
+        )
+        val bundle = LedgerDataBundle(
+            banks = listOf(cash, bank),
+            transactions = allTx,
+            meals = emptyList(),
+            bajar = emptyList(),
+            transfers = transfers
+        )
+
+        val statement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Test User",
+            transactions = allTx.filter { it.yearMonth == "2026-11" },
+            bajar = emptyList(),
+            meals = emptyList(),
+            transfers = transfers,
+            bankSummaries = bundle.bankSummaries,
+            categoryFilter = com.example.model.ReportCategoryFilter.ALL,
+            periodStartEpochDay = novStart,
+            allTransactions = allTx,
+            allBajar = emptyList()
+        )
+
+        // Transfers do not inflate income or expenses
+        assertEquals(0.0, statement.totalIncome, 0.01)
+        assertEquals(500.0, statement.totalOutflow, 0.01)
+        assertEquals(1500.0, statement.totalTransfers, 0.01)
+        assertEquals(1, statement.transferRows.size)
+
+        // Opening (1000 + 4000) + Oct Income (2000) = 7000 brought forward; -500 Nov expense = 6500
+        assertEquals(7000.0, statement.broughtForwardBalance, 0.01)
+        assertEquals(6500.0, statement.closingPeriodBalance, 0.01)
+        assertEquals(6500.0, statement.totalBankBalance, 0.01)
+    }
+
+    @Test
+    fun statementBuilder_reconcilesUnbankedEntries_withAvailableBankBalance() {
+        val novStart = DateUtils.calendarToEpochDay(2026, 10, 1)
+        val novDay = DateUtils.calendarToEpochDay(2026, 10, 10)
+        val cash = BankAccount(id = "cash_1", name = "Cash", openingBalance = 5000.0)
+
+        val txs = listOf(
+            FinanceTransaction(
+                id = "t_bank",
+                type = TransactionType.EXPENSE.name,
+                amount = 1000.0,
+                category = "Rent",
+                bankId = "cash_1",
+                bankName = "Cash",
+                dateEpochDay = novDay,
+                yearMonth = "2026-11",
+                year = 2026L
+            ),
+            FinanceTransaction(
+                id = "t_nobank",
+                type = TransactionType.EXPENSE.name,
+                amount = 500.0,
+                category = "Loan",
+                bankId = LedgerConstants.NO_BANK_ID,
+                bankName = LedgerConstants.NO_BANK_LABEL,
+                dateEpochDay = novDay,
+                yearMonth = "2026-11",
+                year = 2026L
+            )
+        )
+        val bundle = LedgerDataBundle(
+            banks = listOf(cash),
+            transactions = txs,
+            meals = emptyList(),
+            bajar = emptyList()
+        )
+        val statement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Test User",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            transfers = emptyList(),
+            bankSummaries = bundle.bankSummaries,
+            categoryFilter = com.example.model.ReportCategoryFilter.ALL,
+            periodStartEpochDay = novStart,
+            allTransactions = txs,
+            allBajar = emptyList()
+        )
+
+        assertEquals(-1500.0, statement.netCashflow, 0.01)
+        assertEquals(3500.0, statement.closingPeriodBalance, 0.01)
+        assertEquals(4000.0, statement.totalBankBalance, 0.01)
+        assertEquals(-500.0, statement.unbankedNetAmount, 0.01)
+        assertEquals(3500.0, statement.allTimeExpectedBalance, 0.01)
+    }
 }

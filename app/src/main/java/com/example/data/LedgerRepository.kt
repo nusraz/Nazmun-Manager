@@ -9,6 +9,7 @@ import com.example.model.FinanceTransaction
 import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.TransactionType
+import com.example.model.TransferLog
 import com.example.util.DateUtils
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
@@ -30,17 +31,39 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class LedgerRepository(
-    private val db: FirebaseFirestore,
+    private val dbProvider: suspend () -> FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
+    constructor(
+        db: FirebaseFirestore,
+        auth: FirebaseAuth = Firebase.auth,
+    ) : this(dbProvider = { db }, auth = auth)
+
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        dbProvider = {
+            val appCtx = context.applicationContext
+            withContext(Dispatchers.IO) {
+                FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+            }
+        }
     )
+
+    @Volatile
+    private var cachedDb: FirebaseFirestore? = null
+    private val dbMutex = Mutex()
+
+    private suspend fun firestore(): FirebaseFirestore {
+        cachedDb?.let { return it }
+        return dbMutex.withLock {
+            cachedDb ?: dbProvider().also { cachedDb = it }
+        }
+    }
 
     private val _asyncSyncErrors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val asyncSyncErrors: SharedFlow<String> = _asyncSyncErrors.asSharedFlow()
@@ -50,7 +73,7 @@ class LedgerRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
-    private fun userDoc(uid: String) = db.collection("users").document(uid)
+    private suspend fun userDoc(uid: String) = firestore().collection("users").document(uid)
 
     fun observeBanks(userId: String): Flow<List<BankAccount>> = observeCollection(
         userId = userId,
@@ -604,6 +627,136 @@ class LedgerRepository(
         }
     }
 
+    fun observeTransfers(userId: String): Flow<List<TransferLog>> = observeCollection(
+        userId = userId,
+        subcollection = "transfers",
+        mapper = { snapshot ->
+            snapshot.toObjects(
+                TransferLog::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).sortedWith(
+                compareByDescending<TransferLog> { it.dateEpochDay }
+                    .thenByDescending { it.createdAt?.seconds ?: 0L }
+                    .thenByDescending { it.createdAt?.nanoseconds ?: 0 }
+                    .thenByDescending { it.id }
+            )
+        }
+    )
+
+    suspend fun addTransfer(
+        fromBankId: String,
+        fromBankName: String,
+        toBankId: String,
+        toBankName: String,
+        amount: Double,
+        note: String?,
+        dateEpochDay: Long,
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transfers"
+        return try {
+            val uid = requireUserId()
+            require(fromBankId.isNotBlank() && toBankId.isNotBlank() && fromBankId != toBankId) {
+                "Select two different source and destination accounts."
+            }
+            require(amount > 0.0 && amount <= 1_000_000_000.0) { "Transfer amount must be greater than 0." }
+            val ym = DateUtils.epochDayToYearMonth(dateEpochDay)
+            val yr = DateUtils.epochDayToYear(dateEpochDay)
+            val cleanNote = note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }
+
+            val docRef = userDoc(uid).collection("transfers").document()
+            docPath = docRef.path
+            val payload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "fromBankId" to fromBankId,
+                "fromBankName" to fromBankName.trim().ifEmpty { "Source" }.take(60),
+                "toBankId" to toBankId,
+                "toBankName" to toBankName.trim().ifEmpty { "Destination" }.take(60),
+                "amount" to amount,
+                "dateEpochDay" to dateEpochDay,
+                "yearMonth" to ym,
+                "year" to yr,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            if (cleanNote != null) payload["note"] = cleanNote
+            fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateTransfer(
+        transferId: String,
+        fromBankId: String,
+        fromBankName: String,
+        toBankId: String,
+        toBankName: String,
+        amount: Double,
+        note: String?,
+        dateEpochDay: Long,
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transfers/$transferId"
+        return try {
+            val uid = requireUserId()
+            require(transferId.isNotBlank()) { "Transfer ID is required." }
+            require(fromBankId.isNotBlank() && toBankId.isNotBlank() && fromBankId != toBankId) {
+                "Select two different source and destination accounts."
+            }
+            require(amount > 0.0 && amount <= 1_000_000_000.0) { "Transfer amount must be greater than 0." }
+            val ym = DateUtils.epochDayToYearMonth(dateEpochDay)
+            val yr = DateUtils.epochDayToYear(dateEpochDay)
+            val cleanNote = (note ?: "").trim().take(240)
+
+            val docRef = userDoc(uid).collection("transfers").document(transferId)
+            docPath = docRef.path
+            fireWrite(
+                docRef.update(
+                    mapOf(
+                        "fromBankId" to fromBankId,
+                        "fromBankName" to fromBankName.trim().ifEmpty { "Source" }.take(60),
+                        "toBankId" to toBankId,
+                        "toBankName" to toBankName.trim().ifEmpty { "Destination" }.take(60),
+                        "amount" to amount,
+                        "note" to cleanNote,
+                        "dateEpochDay" to dateEpochDay,
+                        "yearMonth" to ym,
+                        "year" to yr,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ),
+                OperationType.UPDATE,
+                docPath
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteTransfer(transferId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transfers/$transferId"
+        return try {
+            val uid = requireUserId()
+            require(transferId.isNotBlank()) { "Transfer ID is required." }
+            val docRef = userDoc(uid).collection("transfers").document(transferId)
+            docPath = docRef.path
+            fireWrite(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     // --- Restore from Google Sheets backup ---
 
     suspend fun restoreFromBackup(
@@ -611,10 +764,12 @@ class LedgerRepository(
         transactions: List<FinanceTransaction>,
         meals: List<MealLog>,
         bajar: List<BajarLog>,
+        transfers: List<TransferLog> = emptyList(),
     ): Result<Int> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
+            val db = firestore()
             var restoredCount = 0
             var batch = db.batch()
             var opsInBatch = 0
@@ -743,6 +898,39 @@ class LedgerRepository(
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 b.quantityNote?.trim()?.take(80)?.takeIf { it.isNotEmpty() }?.let { payload["quantityNote"] = it }
+                batch.set(ref, payload)
+                opsInBatch++
+                restoredCount++
+                flushIfNeeded()
+            }
+
+            for (tr in transfers) {
+                if (!tr.amount.isFinite() || tr.amount <= 0.0 || tr.amount > 1_000_000_000.0) continue
+                val cleanFromId = tr.fromBankId.trim().take(128)
+                val cleanToId = tr.toBankId.trim().take(128)
+                if (cleanFromId.isEmpty() || cleanToId.isEmpty() || cleanFromId == cleanToId) continue
+                val safeId = sanitizeDocId(tr.id)
+                val ref = if (safeId != null) {
+                    userDoc(uid).collection("transfers").document(safeId)
+                } else {
+                    userDoc(uid).collection("transfers").document()
+                }
+                docPath = ref.path
+                val safeDay = tr.dateEpochDay.coerceIn(0L, 100_000L)
+                val payload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "fromBankId" to cleanFromId,
+                    "fromBankName" to tr.fromBankName.trim().ifEmpty { "Source" }.take(60),
+                    "toBankId" to cleanToId,
+                    "toBankName" to tr.toBankName.trim().ifEmpty { "Destination" }.take(60),
+                    "amount" to tr.amount,
+                    "dateEpochDay" to safeDay,
+                    "yearMonth" to DateUtils.epochDayToYearMonth(safeDay),
+                    "year" to DateUtils.epochDayToYear(safeDay),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                tr.note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }?.let { payload["note"] = it }
                 batch.set(ref, payload)
                 opsInBatch++
                 restoredCount++

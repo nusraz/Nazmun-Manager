@@ -42,7 +42,8 @@ enum class ReportCategoryFilter(val label: String, val statementTitle: String) {
     INCOME("Income Only", "Income Statement"),
     KHOROCH("Expenses Only", "Expenses Statement"),
     LOAN("Loan", "Loan Statement"),
-    MEALS("Meal Statement", "Meal Statement")
+    MEALS("Meal Statement", "Meal Statement"),
+    INTER_TRANSFER("Inter Transfer", "Inter Transfer Statement")
 }
 
 val Timestamp?.epochMillisFast: Long
@@ -118,14 +119,35 @@ data class BajarLog(
 )
 
 @Immutable
+@Keep
+@IgnoreExtraProperties
+data class TransferLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val fromBankId: String = "",
+    val fromBankName: String = "",
+    val toBankId: String = "",
+    val toBankName: String = "",
+    val amount: Double = 0.0,
+    val note: String? = null,
+    val dateEpochDay: Long = 0L,
+    val yearMonth: String = "",
+    val year: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Immutable
 data class BankSummary(
     val bank: BankAccount,
     val totalIncome: Double,
     val totalGeneralExpense: Double,
     val totalBajarExpense: Double,
+    val totalTransfersIn: Double = 0.0,
+    val totalTransfersOut: Double = 0.0,
 ) {
     val currentBalance: Double
-        get() = bank.openingBalance + totalIncome - totalGeneralExpense - totalBajarExpense
+        get() = bank.openingBalance + totalIncome - totalGeneralExpense - totalBajarExpense + totalTransfersIn - totalTransfersOut
 }
 
 sealed interface UiState<out T> {

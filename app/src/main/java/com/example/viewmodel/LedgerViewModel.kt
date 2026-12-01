@@ -16,6 +16,7 @@ import com.example.model.FinanceTransaction
 import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.TransactionType
+import com.example.model.TransferLog
 import com.example.model.UiState
 import com.example.util.DateUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -40,7 +41,8 @@ data class LedgerDataBundle(
     val transactions: List<FinanceTransaction> = emptyList(),
     val meals: List<MealLog> = emptyList(),
     val bajar: List<BajarLog> = emptyList(),
-    val bankSummaries: List<BankSummary> = computeBankSummaries(banks, transactions, bajar),
+    val transfers: List<TransferLog> = emptyList(),
+    val bankSummaries: List<BankSummary> = computeBankSummaries(banks, transactions, bajar, transfers),
     val totalBalanceAllBanks: Double = bankSummaries.sumOf { it.currentBalance },
 )
 
@@ -48,11 +50,14 @@ private fun computeBankSummaries(
     banks: List<BankAccount>,
     transactions: List<FinanceTransaction>,
     bajar: List<BajarLog>,
+    transfers: List<TransferLog>,
 ): List<BankSummary> {
     if (banks.isEmpty()) return emptyList()
     val incomeByBank = HashMap<String, Double>(banks.size * 2)
     val expenseByBank = HashMap<String, Double>(banks.size * 2)
     val bajarByBank = HashMap<String, Double>(banks.size * 2)
+    val transfersInByBank = HashMap<String, Double>(banks.size * 2)
+    val transfersOutByBank = HashMap<String, Double>(banks.size * 2)
 
     for (tx in transactions) {
         if (tx.type == TransactionType.INCOME.name) {
@@ -64,6 +69,10 @@ private fun computeBankSummaries(
     for (b in bajar) {
         bajarByBank[b.bankId] = (bajarByBank[b.bankId] ?: 0.0) + b.amount
     }
+    for (tr in transfers) {
+        transfersOutByBank[tr.fromBankId] = (transfersOutByBank[tr.fromBankId] ?: 0.0) + tr.amount
+        transfersInByBank[tr.toBankId] = (transfersInByBank[tr.toBankId] ?: 0.0) + tr.amount
+    }
 
     return banks.map { bank ->
         BankSummary(
@@ -71,6 +80,8 @@ private fun computeBankSummaries(
             totalIncome = incomeByBank[bank.id] ?: 0.0,
             totalGeneralExpense = expenseByBank[bank.id] ?: 0.0,
             totalBajarExpense = bajarByBank[bank.id] ?: 0.0,
+            totalTransfersIn = transfersInByBank[bank.id] ?: 0.0,
+            totalTransfersOut = transfersOutByBank[bank.id] ?: 0.0,
         )
     }
 }
@@ -140,14 +151,16 @@ class LedgerViewModel(
         repository.observeTransactions(currentUserId),
         repository.observeMeals(currentUserId),
         repository.observeBajar(currentUserId),
-    ) { banks, txs, meals, bajar ->
-        val summaries = computeBankSummaries(banks, txs, bajar)
+        repository.observeTransfers(currentUserId),
+    ) { banks, txs, meals, bajar, transfers ->
+        val summaries = computeBankSummaries(banks, txs, bajar, transfers)
         val total = summaries.sumOf { it.currentBalance }
         LedgerDataBundle(
             banks = banks,
             transactions = txs,
             meals = meals,
             bajar = bajar,
+            transfers = transfers,
             bankSummaries = summaries,
             totalBalanceAllBanks = total,
         )
@@ -393,6 +406,68 @@ class LedgerViewModel(
         }
     }
 
+    // --- Transfers ---
+
+    fun addTransfer(
+        fromBank: BankAccount?,
+        toBank: BankAccount?,
+        amount: Double,
+        note: String?,
+        dateEpochDay: Long,
+        onDone: () -> Unit = {},
+    ) = launchInstantAction("Transfer saved") {
+        require(fromBank != null && toBank != null) { "Select source and destination accounts." }
+        require(fromBank.id != toBank.id) { "Source and destination accounts must be different." }
+        repository.addTransfer(
+            fromBankId = fromBank.id,
+            fromBankName = fromBank.name,
+            toBankId = toBank.id,
+            toBankName = toBank.name,
+            amount = amount,
+            note = note,
+            dateEpochDay = dateEpochDay
+        ).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun updateTransfer(
+        transferId: String,
+        fromBank: BankAccount?,
+        toBank: BankAccount?,
+        amount: Double,
+        note: String?,
+        dateEpochDay: Long,
+        onDone: () -> Unit = {},
+    ) = launchInstantAction("Transfer updated") {
+        require(fromBank != null && toBank != null) { "Select source and destination accounts." }
+        require(fromBank.id != toBank.id) { "Source and destination accounts must be different." }
+        repository.updateTransfer(
+            transferId = transferId,
+            fromBankId = fromBank.id,
+            fromBankName = fromBank.name,
+            toBankId = toBank.id,
+            toBankName = toBank.name,
+            amount = amount,
+            note = note,
+            dateEpochDay = dateEpochDay
+        ).also {
+            if (it.isSuccess) {
+                triggerAutoSyncIfEnabled()
+                onDone()
+            }
+        }
+    }
+
+    fun deleteTransfer(transferId: String) = launchInstantAction("Transfer deleted") {
+        repository.deleteTransfer(transferId).also {
+            if (it.isSuccess) triggerAutoSyncIfEnabled()
+        }
+    }
+
     // --- Google Sheets Optional Sync & Restore ---
 
     fun saveSheetsConfig(url: String, autoSync: Boolean) {
@@ -416,7 +491,8 @@ class LedgerViewModel(
                 banks = bundle.banks,
                 transactions = bundle.transactions,
                 meals = bundle.meals,
-                bajar = bundle.bajar
+                bajar = bundle.bajar,
+                transfers = bundle.transfers
             )
             _isBusy.value = false
             result.fold(
@@ -441,7 +517,8 @@ class LedgerViewModel(
                         banks = payload.banks,
                         transactions = payload.transactions,
                         meals = payload.meals,
-                        bajar = payload.bajar
+                        bajar = payload.bajar,
+                        transfers = payload.transfers
                     )
                     _isBusy.value = false
                     saveRes.fold(
@@ -471,7 +548,8 @@ class LedgerViewModel(
                 banks = bundle.banks,
                 transactions = bundle.transactions,
                 meals = bundle.meals,
-                bajar = bundle.bajar
+                bajar = bundle.bajar,
+                transfers = bundle.transfers
             )
         }
     }

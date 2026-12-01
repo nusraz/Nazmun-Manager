@@ -80,6 +80,26 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
       },
       "required": ["userId", "itemTitle", "amount", "bankId", "bankName", "dateEpochDay", "yearMonth", "year", "createdAt", "updatedAt"]
+    },
+    "TransferLog": {
+      "title": "TransferLog",
+      "description": "Inter-bank transfer entry moving funds between two user accounts without counting as income or expense.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "fromBankId": { "type": "string", "description": "Source bank document ID" },
+        "fromBankName": { "type": "string", "description": "Source bank display name snapshot" },
+        "toBankId": { "type": "string", "description": "Destination bank document ID" },
+        "toBankName": { "type": "string", "description": "Destination bank display name snapshot" },
+        "amount": { "type": "number", "description": "Positive transfer amount" },
+        "note": { "type": "string", "description": "Optional note" },
+        "dateEpochDay": { "type": "integer", "description": "Calendar day index" },
+        "yearMonth": { "type": "string", "description": "YYYY-MM month key" },
+        "year": { "type": "integer", "description": "Four-digit year" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "fromBankId", "fromBankName", "toBankId", "toBankName", "amount", "dateEpochDay", "yearMonth", "year", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -98,6 +118,10 @@
     "/users/{userId}/bajar/{bajarId}": {
       "schema": { "$ref": "#/entities/BajarLog" },
       "description": "User's bajar (grocery/market) expenses"
+    },
+    "/users/{userId}/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/TransferLog" },
+      "description": "User's inter-bank transfers"
     }
   }
 }

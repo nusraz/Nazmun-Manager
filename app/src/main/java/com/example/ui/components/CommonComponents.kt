@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -672,7 +671,7 @@ fun AdaptiveModalDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
+            decorFitsSystemWindows = false
         )
     ) {
         BoxWithConstraints(
@@ -680,7 +679,6 @@ fun AdaptiveModalDialog(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.45f))
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 24.dp)
                 .clickable(
                     interactionSource = null,

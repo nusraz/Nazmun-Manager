@@ -166,6 +166,9 @@ object PdfStatementGenerator {
                 if (statement.loanRows.isNotEmpty()) {
                     ctx.drawLoanStatementSection(sectionIndex = nextSection++)
                 }
+                if (statement.transferRows.isNotEmpty()) {
+                    ctx.drawInterTransferStatementSection(sectionIndex = nextSection++)
+                }
             }
             ReportCategoryFilter.ENTRIES -> {
                 if (statement.bankSummaries.isNotEmpty()) {
@@ -205,6 +208,12 @@ object PdfStatementGenerator {
             }
             ReportCategoryFilter.MEALS -> {
                 ctx.drawMealStatementSection(forceShowEmpty = true, sectionIndex = nextSection++)
+            }
+            ReportCategoryFilter.INTER_TRANSFER -> {
+                if (statement.bankSummaries.isNotEmpty()) {
+                    ctx.drawBankBalancesSection(nextSection++)
+                }
+                ctx.drawInterTransferStatementSection(forceShowEmpty = true, sectionIndex = nextSection++)
             }
         }
 
@@ -410,7 +419,8 @@ object PdfStatementGenerator {
             val singleRowGrid = statement.categoryFilter == ReportCategoryFilter.MEALS ||
                 statement.categoryFilter == ReportCategoryFilter.INCOME ||
                 statement.categoryFilter == ReportCategoryFilter.KHOROCH ||
-                statement.categoryFilter == ReportCategoryFilter.LOAN
+                statement.categoryFilter == ReportCategoryFilter.LOAN ||
+                statement.categoryFilter == ReportCategoryFilter.INTER_TRANSFER
             val boxHeight = if (singleRowGrid) 52f else 96f
             ensureSpace(boxHeight + 10f)
             val c = canvas
@@ -460,6 +470,12 @@ object PdfStatementGenerator {
                         drawKpiCell(c, 2, y, colW, "LOAN ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
                         drawKpiCell(c, 3, y, colW, "AVAILABLE LOAN", StatementBuilder.formatPdfAmount(statement.availableLoanAmount), if (statement.availableLoanAmount >= 0) BRAND_EMERALD else EXPENSE_RED)
                     }
+                    ReportCategoryFilter.INTER_TRANSFER -> {
+                        drawKpiCell(c, 0, y, colW, "INTER TRANSFERS", StatementBuilder.formatPdfAmount(statement.totalTransfers), BRAND_EMERALD_DARK)
+                        drawKpiCell(c, 1, y, colW, "TRANSFER COUNT", "${statement.transferRows.size} items", INK_PRIMARY)
+                        drawKpiCell(c, 2, y, colW, "EXPENSE IMPACT", "Tk 0 (Non-Expense)", INK_SECONDARY)
+                        drawKpiCell(c, 3, y, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                    }
                     ReportCategoryFilter.ALL,
                     ReportCategoryFilter.ENTRIES -> {
                         val midY = y + boxHeight / 2f
@@ -474,30 +490,30 @@ object PdfStatementGenerator {
                             3,
                             y,
                             colW,
-                            "NET CASHFLOW",
+                            "PERIOD NET FLOW",
                             StatementBuilder.formatPdfAmount(statement.netCashflow, showSign = true),
                             if (statement.netCashflow >= 0) INCOME_GREEN else EXPENSE_RED
                         )
 
                         // Row 2 KPIs
                         if (statement.categoryFilter == ReportCategoryFilter.ENTRIES) {
-                            drawKpiCell(c, 0, midY, colW, "TOTAL OUTFLOW", StatementBuilder.formatPdfAmount(statement.totalOutflow), EXPENSE_RED)
-                            drawKpiCell(c, 1, midY, colW, "CATEGORIES", "${statement.categoryTotals.size} types", INK_PRIMARY)
+                            drawKpiCell(c, 0, midY, colW, "INTER TRANSFERS", StatementBuilder.formatPdfAmount(statement.totalTransfers), BRAND_EMERALD_DARK)
+                            drawKpiCell(c, 1, midY, colW, "WITH OPENING/PRIOR", StatementBuilder.formatPdfAmount(statement.closingPeriodBalance), if (statement.closingPeriodBalance >= 0) INCOME_GREEN else EXPENSE_RED)
                             drawKpiCell(c, 2, midY, colW, "LEDGER ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
-                            drawKpiCell(c, 3, midY, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                            drawKpiCell(c, 3, midY, colW, "AVAILABLE BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
                         } else {
-                            drawKpiCell(c, 0, midY, colW, "TOTAL MEALS", DateUtils.formatMealCount(statement.totalMeals), BRAND_EMERALD_DARK)
+                            drawKpiCell(c, 0, midY, colW, "INTER TRANSFERS", StatementBuilder.formatPdfAmount(statement.totalTransfers), BRAND_EMERALD_DARK)
+                            drawKpiCell(c, 1, midY, colW, "CLOSING BALANCE", StatementBuilder.formatPdfAmount(statement.closingPeriodBalance), if (statement.closingPeriodBalance >= 0) INCOME_GREEN else EXPENSE_RED)
                             drawKpiCell(
                                 c,
-                                1,
+                                2,
                                 midY,
                                 colW,
-                                "PER-MEAL RATE",
-                                if (statement.totalMeals > 0) StatementBuilder.formatPdfAmount(statement.mealRate) else "N/A",
+                                "MEALS & RATE",
+                                if (statement.totalMeals > 0) "${DateUtils.formatMealCount(statement.totalMeals)} (${StatementBuilder.formatPdfAmount(statement.mealRate)})" else "0 meals",
                                 BRAND_EMERALD_DARK
                             )
-                            drawKpiCell(c, 2, midY, colW, "STATEMENT ENTRIES", "${statement.totalEntryCount} items", INK_PRIMARY)
-                            drawKpiCell(c, 3, midY, colW, "ALL BANK BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
+                            drawKpiCell(c, 3, midY, colW, "AVAILABLE BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
                         }
                     }
                 }
@@ -1022,6 +1038,109 @@ object PdfStatementGenerator {
                 rowHeight = totalRowH,
                 rightAlignedFrom = 3,
                 highlightColor = if (loanIn - loanOut >= 0) INCOME_GREEN else EXPENSE_RED
+            )
+            y += 14f
+        }
+
+        fun drawInterTransferStatementSection(
+            forceShowEmpty: Boolean = false,
+            sectionIndex: Int = 6,
+        ) {
+            drawSectionHeading("$sectionIndex. INTER-BANK TRANSFER STATEMENT (NON-EXPENSE)")
+            val cols = floatArrayOf(72f, 110f, 110f, 150f, CONTENT_WIDTH - 442f)
+            val drawHeader = {
+                drawTableHeader(
+                    columns = listOf("Date", "From Account", "To Account", "Notes", "Amount"),
+                    widths = cols,
+                    rightAlignedFrom = 4
+                )
+            }
+            ensureSpace(38f)
+            drawHeader()
+
+            if (statement.transferRows.isEmpty() && forceShowEmpty) {
+                val emptyH = 28f
+                ensureSpace(emptyH)
+                val c = canvas
+                if (c != null) {
+                    fillPaint.color = ZEBRA_BG
+                    c.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + emptyH, fillPaint)
+                    strokePaint.color = BORDER_LIGHT
+                    c.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + emptyH, strokePaint)
+                    mutedPaint.textAlign = Paint.Align.CENTER
+                    c.drawText(
+                        "No inter-bank transfers recorded for ${statement.periodTitle}.",
+                        PAGE_WIDTH / 2f,
+                        y + 17f,
+                        mutedPaint
+                    )
+                    mutedPaint.textAlign = Paint.Align.LEFT
+                }
+                y += emptyH + 14f
+                return
+            }
+
+            statement.transferRows.forEachIndexed { idx, row ->
+                val noteStr = row.note?.trim().orEmpty().ifBlank { "-" }
+                val noteLines = wrapText(noteStr, mutedPaint, cols[3] - 8f, maxLines = 2)
+                val rowH = 19f + (noteLines.size - 1).coerceAtLeast(0) * 10.5f
+                ensureSpace(rowH, onPageBreakHeader = drawHeader)
+
+                val c = canvas
+                if (c != null) {
+                    if (idx % 2 == 1) {
+                        fillPaint.color = ZEBRA_BG
+                        c.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + rowH, fillPaint)
+                    }
+                    strokePaint.color = BORDER_LIGHT
+                    c.drawLine(MARGIN_X, y + rowH, PAGE_WIDTH - MARGIN_X, y + rowH, strokePaint)
+
+                    var colX = MARGIN_X
+                    bodyPaint.color = INK_PRIMARY
+                    bodyPaint.textAlign = Paint.Align.LEFT
+                    c.drawText(fitText(row.dateLabel, bodyPaint, cols[0] - 8f), colX + 4f, y + 13f, bodyPaint)
+                    colX += cols[0]
+
+                    c.drawText(fitText(row.fromBankName, bodyBoldPaint, cols[1] - 8f), colX + 4f, y + 13f, bodyBoldPaint)
+                    colX += cols[1]
+
+                    c.drawText(fitText(row.toBankName, bodyBoldPaint, cols[2] - 8f), colX + 4f, y + 13f, bodyBoldPaint)
+                    colX += cols[2]
+
+                    var noteY = y + 13f
+                    noteLines.forEach { nLine ->
+                        c.drawText(nLine, colX + 4f, noteY, mutedPaint)
+                        noteY += 10.5f
+                    }
+                    colX += cols[3]
+
+                    monoBoldPaint.textAlign = Paint.Align.RIGHT
+                    monoBoldPaint.color = BRAND_EMERALD_DARK
+                    c.drawText(
+                        StatementBuilder.formatPdfAmount(row.amount),
+                        colX + cols[4] - 4f,
+                        y + 13f,
+                        monoBoldPaint
+                    )
+                    monoBoldPaint.textAlign = Paint.Align.LEFT
+                }
+                y += rowH
+            }
+
+            val totalRowH = 22f
+            ensureSpace(totalRowH, onPageBreakHeader = drawHeader)
+            drawTotalsRow(
+                cells = listOf(
+                    "TRANSFER TOTAL",
+                    "${statement.transferRows.size} transfers",
+                    "",
+                    "Excluded from Income/Expenses",
+                    StatementBuilder.formatPdfAmount(statement.totalTransfers)
+                ),
+                widths = cols,
+                rowHeight = totalRowH,
+                rightAlignedFrom = 4,
+                highlightColor = BRAND_EMERALD_DARK
             )
             y += 14f
         }

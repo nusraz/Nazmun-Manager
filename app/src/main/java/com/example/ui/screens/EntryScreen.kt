@@ -79,9 +79,10 @@ import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.CategorySelectorSection
 
 enum class EntryTab(val label: String) {
-    INCOME_EXPENSE("Income / Expenses"),
-    MEAL("Meal Hishab"),
-    BAJAR("Bajar")
+    INCOME_EXPENSE("Income/Exp"),
+    MEAL("Meal"),
+    BAJAR("Bajar"),
+    INTER_TRANSFER("Transfer")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -97,6 +98,7 @@ fun EntryScreen(
     onSaveTransaction: (TransactionType, Double, String, BankAccount?, String?, Long, () -> Unit) -> Unit,
     onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
     onSaveBajar: (String, Double, BankAccount?, String?, Long, () -> Unit) -> Unit,
+    onSaveTransfer: (BankAccount?, BankAccount?, Double, String?, Long, () -> Unit) -> Unit,
 ) {
     val activeTabState = remember { mutableStateOf(initialTab) }
     LaunchedEffect(initialTab, entryTabNonce) {
@@ -145,6 +147,23 @@ fun EntryScreen(
     var bajarEpochDay by remember { mutableLongStateOf(DateUtils.todayEpochDay()) }
     var bajarError by remember { mutableStateOf<String?>(null) }
 
+    // Inter Transfer states
+    var transferFromBankId by remember { mutableStateOf(bundle.banks.firstOrNull()?.id) }
+    var transferToBankId by remember { mutableStateOf(bundle.banks.getOrNull(1)?.id) }
+    var transferAmount by remember { mutableStateOf("") }
+    var transferNote by remember { mutableStateOf("") }
+    var transferEpochDay by remember { mutableLongStateOf(DateUtils.todayEpochDay()) }
+    var transferError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(bundle.banks) {
+        if (transferFromBankId == null || bundle.banks.none { it.id == transferFromBankId }) {
+            transferFromBankId = bundle.banks.firstOrNull()?.id
+        }
+        if (transferToBankId == null || bundle.banks.none { it.id == transferToBankId }) {
+            transferToBankId = bundle.banks.firstOrNull { it.id != transferFromBankId }?.id
+        }
+    }
+
     val scrollState = rememberScrollState()
     val smoothScroll = rememberSmoothScrollConnection(scrollState)
     val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
@@ -160,7 +179,7 @@ fun EntryScreen(
         Column {
             Text("New Entry", style = MaterialTheme.typography.headlineMedium)
             Text(
-                text = "Log daily Income, Expenses, Meal counts, or Bajar",
+                text = "Log daily Income, Expenses, Meal counts, Bajar, or Inter Transfers",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -566,6 +585,200 @@ fun EntryScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Save Bajar Expenses")
                             }
+                    }
+                }
+            }
+            EntryTab.INTER_TRANSFER -> {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Text("Inter-Bank Transfer", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Transfer money between accounts / wallets without counting as income or expenses.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (bundle.banks.size < 2) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Add at least 2 bank/wallet accounts to transfer between them.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    androidx.compose.material3.TextButton(
+                                        onClick = { showAddBankDialog = true },
+                                        modifier = Modifier.testTag("transfer_add_bank_prompt_button")
+                                    ) {
+                                        Text("Add Account")
+                                    }
+                                }
+                            }
+                        }
+
+                        Text("From Account (Source)", style = MaterialTheme.typography.labelMedium)
+                        BankSelectorStrip(
+                            bankSummaries = bundle.bankSummaries,
+                            selectedBankId = transferFromBankId,
+                            onSelectBank = { bank ->
+                                transferFromBankId = if (transferFromBankId == bank.id) null else bank.id
+                                transferError = null
+                            },
+                            onAddNewBank = { showAddBankDialog = true }
+                        )
+
+                        Text("To Account (Destination)", style = MaterialTheme.typography.labelMedium)
+                        BankSelectorStrip(
+                            bankSummaries = bundle.bankSummaries,
+                            selectedBankId = transferToBankId,
+                            onSelectBank = { bank ->
+                                transferToBankId = if (transferToBankId == bank.id) null else bank.id
+                                transferError = null
+                            },
+                            onAddNewBank = { showAddBankDialog = true }
+                        )
+
+                        if (transferFromBankId != null && transferFromBankId == transferToBankId) {
+                            Text(
+                                text = "Source and destination accounts must be different.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = transferAmount,
+                            onValueChange = { transferAmount = it; transferError = null },
+                            label = { Text("Transfer Amount (৳)") },
+                            placeholder = { Text("0") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("transfer_amount_input")
+                        )
+
+                        OutlinedTextField(
+                            value = transferNote,
+                            onValueChange = { transferNote = it },
+                            label = { Text("Note (Optional)") },
+                            placeholder = { Text("Reason for transfer...") },
+                            maxLines = 2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("transfer_note_input")
+                        )
+
+                        DatePickerField(
+                            epochDay = transferEpochDay,
+                            onDateSelected = { transferEpochDay = it },
+                            label = "Transfer Date"
+                        )
+
+                        val fromSummary = bundle.bankSummaries.firstOrNull { it.bank.id == transferFromBankId }
+                        val toSummary = bundle.bankSummaries.firstOrNull { it.bank.id == transferToBankId }
+                        val parsedTransferAmt = transferAmount.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                        if (fromSummary != null && toSummary != null && fromSummary.bank.id != toSummary.bank.id && parsedTransferAmt != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("${fromSummary.bank.name} after transfer:", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            text = DateUtils.formatMoney(fromSummary.currentBalance - parsedTransferAmt),
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = JetBrainsMono,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = ExpenseCoral
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("${toSummary.bank.name} after transfer:", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            text = DateUtils.formatMoney(toSummary.currentBalance + parsedTransferAmt),
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = JetBrainsMono,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = IncomeGreen
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (transferError != null) {
+                            Text(transferError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        Button(
+                            onClick = {
+                                val amt = transferAmount.toDoubleOrNull()
+                                val fromBank = bundle.bankSummaries.firstOrNull { it.bank.id == transferFromBankId }?.bank
+                                val toBank = bundle.bankSummaries.firstOrNull { it.bank.id == transferToBankId }?.bank
+                                when {
+                                    fromBank == null -> transferError = "Please select a source account."
+                                    toBank == null -> transferError = "Please select a destination account."
+                                    fromBank.id == toBank.id -> transferError = "Source and destination accounts must be different."
+                                    amt == null || !amt.isFinite() || amt <= 0.0 -> transferError = "Enter a valid amount greater than 0."
+                                    amt > 1_000_000_000.0 -> transferError = "Amount cannot exceed 1,000,000,000."
+                                    else -> onSaveTransfer(
+                                        fromBank,
+                                        toBank,
+                                        amt,
+                                        transferNote,
+                                        transferEpochDay
+                                    ) {
+                                        transferAmount = ""
+                                        transferNote = ""
+                                    }
+                                }
+                            },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("save_transfer_button")
+                        ) {
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Execute Inter Transfer")
+                        }
                     }
                 }
             }

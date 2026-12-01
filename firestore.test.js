@@ -256,3 +256,53 @@ test("Owner can create, update, and delete meal logs and bajar logs", async () =
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("meals").doc("meal_1").delete());
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("bajar").doc("bajar_1").delete());
 });
+
+test("Owner can create, update, and delete transfers; same-bank or cross-user rejected", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("transfers").doc("tr_1").set({
+      userId: ALICE_UID,
+      fromBankId: "bank_1",
+      fromBankName: "DBBL",
+      toBankId: "bank_2",
+      toBankName: "bKash",
+      amount: 2500,
+      note: "Wallet top-up",
+      dateEpochDay: 20784,
+      yearMonth: "2026-11",
+      year: 2026,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("transfers").doc("tr_1").update({
+      amount: 3000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject same source & destination bank
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("transfers").doc("tr_bad").set({
+      userId: ALICE_UID,
+      fromBankId: "bank_1",
+      fromBankName: "DBBL",
+      toBankId: "bank_1",
+      toBankName: "DBBL",
+      amount: 500,
+      dateEpochDay: 20784,
+      yearMonth: "2026-11",
+      year: 2026,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("transfers").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("transfers").doc("tr_1").delete());
+});

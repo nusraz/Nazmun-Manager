@@ -87,6 +87,22 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidTransferLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.fromBankId is string && data.fromBankId.size() >= 1 && data.fromBankId.size() <= 128 &&
+             data.fromBankName is string && data.fromBankName.size() >= 1 && data.fromBankName.size() <= 60 &&
+             data.toBankId is string && data.toBankId.size() >= 1 && data.toBankId.size() <= 128 &&
+             data.toBankName is string && data.toBankName.size() >= 1 && data.toBankName.size() <= 60 &&
+             data.fromBankId != data.toBankId &&
+             isValidNumber(data.amount) && data.amount > 0 && data.amount <= 1000000000 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+             data.dateEpochDay is int && data.dateEpochDay >= 0 && data.dateEpochDay <= 100000 &&
+             isValidYearMonth(data.yearMonth) &&
+             data.year is int && data.year >= 1970 && data.year <= 2200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/banks/{bankId} {
       allow get: if isOwner(userId) && isValidId(bankId);
       allow list: if isOwner(userId);
@@ -153,6 +169,23 @@ service cloud.firestore {
                        isValidBajarLog(incoming(), userId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['itemTitle', 'amount', 'bankId', 'bankName', 'quantityNote', 'dateEpochDay', 'yearMonth', 'year', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(bajarId);
+    }
+
+    match /users/{userId}/transfers/{transferId} {
+      allow get: if isOwner(userId) && isValidId(transferId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(transferId) &&
+                       incoming().keys().hasAll(['userId', 'fromBankId', 'fromBankName', 'toBankId', 'toBankName', 'amount', 'dateEpochDay', 'yearMonth', 'year', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fromBankId', 'fromBankName', 'toBankId', 'toBankName', 'amount', 'note', 'dateEpochDay', 'yearMonth', 'year', 'createdAt', 'updatedAt']) &&
+                       isValidTransferLog(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(transferId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTransferLog(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fromBankId', 'fromBankName', 'toBankId', 'toBankName', 'amount', 'note', 'dateEpochDay', 'yearMonth', 'year', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(transferId);
     }
   }
 }

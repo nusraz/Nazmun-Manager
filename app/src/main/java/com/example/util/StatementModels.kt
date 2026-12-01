@@ -4,10 +4,12 @@ import androidx.compose.runtime.Immutable
 import com.example.model.BajarLog
 import com.example.model.BankSummary
 import com.example.model.FinanceTransaction
+import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.ReportCategoryFilter
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
+import com.example.model.TransferLog
 import com.example.model.epochMillisFast
 import java.util.Locale
 
@@ -46,6 +48,19 @@ data class StatementMealRow(
     val breakdownLabel: String,
     val totalLabel: String,
     val note: String?,
+)
+
+@Immutable
+data class StatementTransferRow(
+    val id: String,
+    val dateEpochDay: Long,
+    val dateLabel: String,
+    val fromBankName: String,
+    val toBankName: String,
+    val amount: Double,
+    val note: String?,
+    val formattedAmount: String = DateUtils.formatMoney(amount),
+    val transferLabel: String = "$fromBankName ➔ $toBankName",
 )
 
 @Immutable
@@ -94,11 +109,22 @@ data class FinancialStatementData(
     val loanIncome: Double = 0.0,
     val loanExpense: Double = 0.0,
     val availableLoanAmount: Double = loanIncome - loanExpense,
+    val transfers: List<TransferLog> = emptyList(),
+    val transferRows: List<StatementTransferRow> = emptyList(),
+    val totalTransfers: Double = 0.0,
+    val totalBankOpeningBalance: Double = 0.0,
+    val broughtForwardBalance: Double = 0.0,
+    val closingPeriodBalance: Double = 0.0,
+    val allTimeExpectedBalance: Double = totalBankBalance,
+    val unbankedNetAmount: Double = 0.0,
     val formattedIncome: String = DateUtils.formatMoney(totalIncome),
     val formattedGeneralExpense: String = DateUtils.formatMoney(totalGeneralExpense),
     val formattedBajarExpense: String = DateUtils.formatMoney(totalBajarExpense),
     val formattedNetCashflow: String = DateUtils.formatMoney(netCashflow, showSign = true),
+    val formattedBroughtForwardBalance: String = DateUtils.formatMoney(broughtForwardBalance),
+    val formattedClosingPeriodBalance: String = DateUtils.formatMoney(closingPeriodBalance),
     val formattedAvailableLoanAmount: String = DateUtils.formatMoney(availableLoanAmount),
+    val formattedTotalTransfers: String = DateUtils.formatMoney(totalTransfers),
     val formattedTotalMeals: String = DateUtils.formatMealCount(totalMeals),
     val formattedMealDays: String = "${meals.size} days",
     val formattedMealRate: String = if (totalMeals > 0) "${DateUtils.formatMoney(mealRate)} / meal" else "N/A",
@@ -106,12 +132,13 @@ data class FinancialStatementData(
     val totalOutflow: Double get() = totalGeneralExpense + totalBajarExpense
     val totalEntryCount: Int
         get() = when (categoryFilter) {
-            ReportCategoryFilter.ALL -> ledgerRows.size + meals.size
+            ReportCategoryFilter.ALL -> ledgerRows.size + meals.size + transferRows.size
             ReportCategoryFilter.ENTRIES,
             ReportCategoryFilter.INCOME,
             ReportCategoryFilter.KHOROCH,
             ReportCategoryFilter.LOAN -> ledgerRows.size
             ReportCategoryFilter.MEALS -> meals.size
+            ReportCategoryFilter.INTER_TRANSFER -> transferRows.size
         }
 }
 
@@ -124,8 +151,13 @@ object StatementBuilder {
         transactions: List<FinanceTransaction>,
         bajar: List<BajarLog>,
         meals: List<MealLog>,
+        transfers: List<TransferLog> = emptyList(),
         bankSummaries: List<BankSummary>,
         categoryFilter: ReportCategoryFilter = ReportCategoryFilter.ALL,
+        periodStartEpochDay: Long? = null,
+        allTransactions: List<FinanceTransaction> = transactions,
+        allBajar: List<BajarLog> = bajar,
+        allTransfers: List<TransferLog> = transfers,
     ): FinancialStatementData {
         var totalIncome = 0.0
         var totalGeneralExpense = 0.0
@@ -298,6 +330,28 @@ object StatementBuilder {
             )
         }
 
+        val sortedTransfers = transfers.sortedWith(
+            compareByDescending<TransferLog> { it.dateEpochDay }
+                .thenByDescending { it.createdAt.epochMillisFast }
+                .thenByDescending { it.id }
+        )
+
+        val transferRows = sortedTransfers.map { tr ->
+            val dateLabel = dateLabelCache.getOrPut(tr.dateEpochDay) {
+                DateUtils.epochDayToDisplayDate(tr.dateEpochDay)
+            }
+            StatementTransferRow(
+                id = tr.id,
+                dateEpochDay = tr.dateEpochDay,
+                dateLabel = dateLabel,
+                fromBankName = tr.fromBankName.ifBlank { "Source" },
+                toBankName = tr.toBankName.ifBlank { "Destination" },
+                amount = tr.amount,
+                note = tr.note?.takeIf { it.isNotBlank() },
+            )
+        }
+        val totalTransfers = transfers.sumOf { it.amount }
+
         val bankRows = bankSummaries.map { bs ->
             StatementBankRow(
                 id = bs.bank.id,
@@ -326,6 +380,54 @@ object StatementBuilder {
         }.asReversed()
         val availableLoanAmount = loanIncome - loanExpense
 
+        val activeBankIds = bankSummaries.map { it.bank.id }.toSet()
+        val totalBankOpeningBalance = bankSummaries.sumOf { it.bank.openingBalance }
+        var priorIncome = 0.0
+        var priorOutflow = 0.0
+        var allTimeIncome = 0.0
+        var allTimeOutflow = 0.0
+        var unbankedNet = 0.0
+
+        allTransactions.forEach { tx ->
+            val isInc = tx.type == TransactionType.INCOME.name
+            val isUnlinked = activeBankIds.isNotEmpty() && tx.bankId !in activeBankIds
+            if (isInc) {
+                allTimeIncome += tx.amount
+                if (periodStartEpochDay != null && tx.dateEpochDay < periodStartEpochDay) {
+                    priorIncome += tx.amount
+                }
+                if (isUnlinked) unbankedNet += tx.amount
+            } else {
+                allTimeOutflow += tx.amount
+                if (periodStartEpochDay != null && tx.dateEpochDay < periodStartEpochDay) {
+                    priorOutflow += tx.amount
+                }
+                if (isUnlinked) unbankedNet -= tx.amount
+            }
+        }
+        allBajar.forEach { b ->
+            allTimeOutflow += b.amount
+            if (periodStartEpochDay != null && b.dateEpochDay < periodStartEpochDay) {
+                priorOutflow += b.amount
+            }
+            if (activeBankIds.isNotEmpty() && b.bankId !in activeBankIds) {
+                unbankedNet -= b.amount
+            }
+        }
+        var orphanedTransferMismatch = 0.0
+        if (activeBankIds.isNotEmpty()) {
+            allTransfers.forEach { tr ->
+                val fromActive = tr.fromBankId in activeBankIds
+                val toActive = tr.toBankId in activeBankIds
+                if (fromActive != toActive) {
+                    orphanedTransferMismatch += if (toActive) tr.amount else -tr.amount
+                }
+            }
+        }
+        val broughtForwardBalance = totalBankOpeningBalance + priorIncome - priorOutflow
+        val closingPeriodBalance = broughtForwardBalance + netCashflow
+        val allTimeExpectedBalance = totalBankOpeningBalance + allTimeIncome - allTimeOutflow + orphanedTransferMismatch
+
         val base = FinancialStatementData(
             periodMode = periodMode,
             categoryFilter = ReportCategoryFilter.ALL,
@@ -350,11 +452,22 @@ object StatementBuilder {
             loanIncome = loanIncome,
             loanExpense = loanExpense,
             availableLoanAmount = availableLoanAmount,
+            transfers = sortedTransfers,
+            transferRows = transferRows,
+            totalTransfers = totalTransfers,
+            totalBankOpeningBalance = totalBankOpeningBalance,
+            broughtForwardBalance = broughtForwardBalance,
+            closingPeriodBalance = closingPeriodBalance,
+            allTimeExpectedBalance = allTimeExpectedBalance,
+            unbankedNetAmount = unbankedNet,
             formattedIncome = DateUtils.formatMoney(totalIncome),
             formattedGeneralExpense = DateUtils.formatMoney(totalGeneralExpense),
             formattedBajarExpense = DateUtils.formatMoney(totalBajarExpense),
             formattedNetCashflow = DateUtils.formatMoney(netCashflow, showSign = true),
+            formattedBroughtForwardBalance = DateUtils.formatMoney(broughtForwardBalance),
+            formattedClosingPeriodBalance = DateUtils.formatMoney(closingPeriodBalance),
             formattedAvailableLoanAmount = DateUtils.formatMoney(availableLoanAmount),
+            formattedTotalTransfers = DateUtils.formatMoney(totalTransfers),
             formattedTotalMeals = DateUtils.formatMealCount(totalMeals),
             formattedMealDays = "${sortedMeals.size} days",
             formattedMealRate = if (totalMeals > 0) "${DateUtils.formatMoney(mealRate)} / meal" else "N/A",
@@ -519,6 +632,23 @@ object StatementBuilder {
                     formattedNetCashflow = DateUtils.formatMoney(loanIncome - loanExpense, showSign = true)
                 )
             }
+
+            ReportCategoryFilter.INTER_TRANSFER -> {
+                base.copy(
+                    categoryFilter = ReportCategoryFilter.INTER_TRANSFER,
+                    totalIncome = 0.0,
+                    totalGeneralExpense = 0.0,
+                    totalBajarExpense = 0.0,
+                    netCashflow = 0.0,
+                    ledgerRows = emptyList(),
+                    mealRows = emptyList(),
+                    transferRows = base.transferRows,
+                    formattedIncome = DateUtils.formatMoney(0.0),
+                    formattedGeneralExpense = DateUtils.formatMoney(0.0),
+                    formattedBajarExpense = DateUtils.formatMoney(0.0),
+                    formattedNetCashflow = DateUtils.formatMoney(0.0)
+                )
+            }
         }
     }
 
@@ -548,6 +678,7 @@ object StatementBuilder {
             ReportCategoryFilter.KHOROCH -> "expenses_"
             ReportCategoryFilter.LOAN -> "loan_"
             ReportCategoryFilter.MEALS -> "meals_"
+            ReportCategoryFilter.INTER_TRANSFER -> "inter_transfer_"
         }
         return "Nazmun_Manager_Statement_${categorySuffix}${statement.periodMode.name.lowercase()}_$safePeriod.pdf"
     }
