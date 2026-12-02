@@ -43,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -90,6 +92,9 @@ import com.example.data.CategoryDefaults
 import com.example.ui.components.AdaptiveModalDialog
 import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.CategorySelectorSection
+import com.example.ui.components.joinCategorySelection
+import com.example.ui.components.parseCategorySelection
+import com.example.ui.components.toggleCategorySelection
 import com.example.ui.components.AddEditBankDialog
 import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.BajarColorFilter
@@ -239,6 +244,44 @@ private data class IndexedModifiableRow(
     val searchText: String,
 )
 
+internal fun formatSearchNumericTokens(vararg numbers: Double): String {
+    if (numbers.isEmpty()) return ""
+    val sb = StringBuilder(64)
+    for (n in numbers) {
+        if (!n.isFinite()) continue
+        val absVal = kotlin.math.abs(n)
+        val rounded = kotlin.math.round(absVal)
+        if (kotlin.math.abs(absVal - rounded) < 1e-6) {
+            val whole = rounded.toLong().toString()
+            sb.append(' ').append(whole)
+        } else {
+            sb.append(' ').append(absVal.toString())
+        }
+        sb.append(' ').append(String.format(java.util.Locale.US, "%.2f", absVal))
+        sb.append(' ').append(String.format(java.util.Locale.US, "%.1f", absVal))
+        sb.append(' ').append(DateUtils.formatGroupedNumber(absVal, 0).lowercase())
+        sb.append(' ').append(DateUtils.formatGroupedNumber(absVal, 2).lowercase())
+        sb.append(' ').append(DateUtils.formatMoney(n).lowercase())
+    }
+    return sb.toString()
+}
+
+internal fun matchesModifySearch(searchText: String, query: String): Boolean {
+    val rawQ = query.trim().lowercase()
+    if (rawQ.isEmpty()) return true
+    if (searchText.contains(rawQ)) return true
+    val compactQ = buildString(rawQ.length) {
+        for (ch in rawQ) {
+            if (ch != ',' && ch != ' ' && ch != '+' &&
+                ch != '৳' && ch != '$' && ch != '£' && ch != '€' && ch != '₹' && ch != '¥'
+            ) {
+                append(ch)
+            }
+        }
+    }.trimStart('-')
+    return compactQ.isNotEmpty() && searchText.contains(compactQ)
+}
+
 private fun buildIndexedModifiableRows(
     bundle: LedgerDataBundle,
     strings: AppStrings,
@@ -254,6 +297,19 @@ private fun buildIndexedModifiableRows(
     bundle.bankSummaries.forEach { bs ->
         val balStr = DateUtils.formatMoney(bs.currentBalance)
         val typeLabel = BankAccountType.fromRaw(bs.bank.accountType).label
+        val bankSearch = buildString {
+            append(bs.bank.name.lowercase())
+            append('\n')
+            append(typeLabel.lowercase())
+            append(
+                formatSearchNumericTokens(
+                    bs.currentBalance,
+                    bs.bank.openingBalance,
+                    bs.totalIncome,
+                    bs.totalGeneralExpense + bs.totalBajarExpense
+                )
+            )
+        }
         list.add(
             IndexedModifiableRow(
                 row = ModifiableRow.BankRow(
@@ -264,7 +320,7 @@ private fun buildIndexedModifiableRows(
                     deleteLabel = "Bank ${bs.bank.name}"
                 ),
                 filterCategory = ModifyFilter.BANKS,
-                searchText = bs.bank.name.lowercase()
+                searchText = bankSearch
             )
         )
     }
@@ -281,6 +337,7 @@ private fun buildIndexedModifiableRows(
             }
             append('\n')
             append(dateLower(tx.dateEpochDay))
+            append(formatSearchNumericTokens(tx.amount))
         }
         val money = DateUtils.formatMoney(tx.amount)
         val displayDate = DateUtils.epochDayToDisplayDate(tx.dateEpochDay)
@@ -309,6 +366,7 @@ private fun buildIndexedModifiableRows(
                 append('\n')
             }
             append(dateLower(m.dateEpochDay))
+            append(formatSearchNumericTokens(m.totalMeals, m.breakfastCount, m.lunchCount, m.dinnerCount))
         }
         val totalStr = DateUtils.formatMealCount(m.totalMeals)
         val displayDate = DateUtils.epochDayToDisplayDate(m.dateEpochDay)
@@ -340,6 +398,7 @@ private fun buildIndexedModifiableRows(
             }
             append('\n')
             append(dateLower(b.dateEpochDay))
+            append(formatSearchNumericTokens(b.amount))
         }
         val money = DateUtils.formatMoney(b.amount)
         val displayDate = DateUtils.epochDayToDisplayDate(b.dateEpochDay)
@@ -371,6 +430,7 @@ private fun buildIndexedModifiableRows(
             }
             append('\n')
             append(dateLower(tr.dateEpochDay))
+            append(formatSearchNumericTokens(tr.amount))
         }
         val money = DateUtils.formatMoney(tr.amount)
         val displayDate = DateUtils.epochDayToDisplayDate(tr.dateEpochDay)
@@ -404,20 +464,23 @@ private fun filterIndexedRows(
     activeFilter: ModifyFilter,
     searchQuery: String,
 ): List<ModifiableRow> {
-    val q = searchQuery.trim().lowercase()
+    val q = searchQuery.trim()
     val out = ArrayList<ModifiableRow>(indexed.size)
     for (entry in indexed) {
         if (activeFilter != ModifyFilter.ALL && entry.filterCategory != activeFilter) continue
-        if (q.isEmpty() || entry.searchText.contains(q)) {
+        if (q.isEmpty() || matchesModifySearch(entry.searchText, q)) {
             out.add(entry.row)
         }
     }
     return out
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModifyScreen(
     bundle: LedgerDataBundle,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     customCategories: Set<String> = emptySet(),
     onAddCustomCategory: (String, (String) -> Unit) -> Unit = { _, _ -> },
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
@@ -505,7 +568,12 @@ fun ModifyScreen(
     val transferBadgeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
     val bankColorFilters = remember { HashMap<String, ColorFilter>(8) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
         // Pinned compact header, search & filter strip so LazyColumn never disposes OutlinedTextField during scroll
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -671,6 +739,7 @@ fun ModifyScreen(
                     )
                 }
             }
+        }
         }
     }
 
@@ -979,10 +1048,10 @@ private fun EditTransactionDialog(
 ) {
     var type by remember { mutableStateOf(TransactionType.fromRaw(tx.type)) }
     var amountText by remember { mutableStateOf(tx.amount.toString()) }
-    var category by remember(tx) {
+    var selectedCategories by remember(tx) {
         mutableStateOf(
-            tx.category.trim().ifEmpty {
-                if (TransactionType.fromRaw(tx.type) == TransactionType.INCOME) "Salary" else "Transport"
+            parseCategorySelection(tx.category).ifEmpty {
+                listOf(if (TransactionType.fromRaw(tx.type) == TransactionType.INCOME) "Salary" else "Transport")
             }
         )
     }
@@ -1024,19 +1093,19 @@ private fun EditTransactionDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            val availableCategories = remember(customCategories, allTransactions, category) {
+            val availableCategories = remember(customCategories, allTransactions, selectedCategories) {
                 val used = allTransactions
                     .flatMap { it.category.split(",") }
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + listOf(category.trim()).filter { it.isNotEmpty() }).distinct()
+                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + selectedCategories).distinct()
             }
 
             CategorySelectorSection(
                 availableCategories = availableCategories,
-                selectedCategory = category,
-                onSelectCategory = { cat ->
-                    category = cat
+                selectedCategories = selectedCategories,
+                onUpdateSelectedCategories = { cats ->
+                    selectedCategories = cats
                     err = null
                 },
                 onAddNewCategory = { showAddCategoryDialog = true }
@@ -1047,7 +1116,8 @@ private fun EditTransactionDialog(
                     onDismiss = { showAddCategoryDialog = false },
                     onConfirm = { name ->
                         onAddCustomCategory(name) { added ->
-                            category = added
+                            val (next, ok) = toggleCategorySelection(selectedCategories, added)
+                            selectedCategories = if (ok) next else listOf(added)
                             showAddCategoryDialog = false
                         }
                     }
@@ -1075,11 +1145,12 @@ private fun EditTransactionDialog(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     val bank = bankSummaries.firstOrNull { it.bank.id == selectedBankId }?.bank
+                    val joinedCategory = joinCategorySelection(selectedCategories)
                     when {
                         amt == null || !amt.isFinite() || amt <= 0.0 -> err = "Enter a valid positive amount."
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
-                        category.trim().isEmpty() -> err = "Please select a category."
-                        else -> onSave(type, amt, category.trim().take(50), bank, note, epochDay)
+                        joinedCategory.isEmpty() -> err = "Please select at least one category."
+                        else -> onSave(type, amt, joinedCategory, bank, note, epochDay)
                     }
                 }
             ) { Text(strings.updateLabel) }

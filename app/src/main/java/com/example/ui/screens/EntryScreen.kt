@@ -21,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restaurant
@@ -30,12 +32,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -52,24 +56,39 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.CategoryDefaults
+import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
+import com.example.model.FinanceTransaction
+import com.example.model.MealLog
 import com.example.model.TransactionType
+import com.example.model.TransferLog
+import com.example.ui.components.AddCategoryDialog
 import com.example.ui.components.AddEditBankDialog
+import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.BankSelectorStrip
+import com.example.ui.components.CategorySelectorSection
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.InstantChoiceChip
 import com.example.ui.components.InstantSegmentedBar
+import com.example.ui.components.joinCategorySelection
 import com.example.ui.components.rememberSilkyFlingBehavior
 import com.example.ui.components.rememberSmoothScrollConnection
+import com.example.ui.components.toggleCategorySelection
 import com.example.ui.theme.BajarAmber
+import com.example.ui.theme.BajarAmberBg
 import com.example.ui.theme.ExpenseCoral
+import com.example.ui.theme.ExpenseCoralBg
 import com.example.ui.theme.IncomeGreen
+import com.example.ui.theme.IncomeGreenBg
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MealTeal
 import com.example.ui.theme.MealTealBg
+import com.example.ui.theme.MonoTitleSmallBold
 import com.example.ui.theme.adaptiveBadgeBg
 import com.example.ui.theme.adaptiveBajarColor
 import com.example.ui.theme.adaptiveExpenseColor
@@ -81,11 +100,6 @@ import com.example.util.LocalAppLanguage
 import com.example.util.LocalIsDarkTheme
 import com.example.util.rememberAppStrings
 import com.example.viewmodel.LedgerDataBundle
-
-import com.example.data.CategoryDefaults
-import com.example.ui.components.AddCategoryDialog
-import com.example.ui.components.AutoFitAmountText
-import com.example.ui.components.CategorySelectorSection
 
 enum class EntryTab(val label: String) {
     INCOME_EXPENSE("Income/Exp"),
@@ -101,11 +115,13 @@ private fun EntryTab.localizedLabel(strings: AppStrings): String = when (this) {
     EntryTab.INTER_TRANSFER -> strings.tabTransfer
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun EntryScreen(
     bundle: LedgerDataBundle,
     isBusy: Boolean,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     initialTab: EntryTab = EntryTab.INCOME_EXPENSE,
     entryTabNonce: Int = 0,
     customCategories: Set<String> = emptySet(),
@@ -149,9 +165,9 @@ fun EntryScreen(
     // Income / Expense states
     var txType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var txAmount by remember { mutableStateOf("") }
-    var txCategory by remember(txType) {
+    var txSelectedCategories by remember(txType) {
         mutableStateOf(
-            if (txType == TransactionType.INCOME) "Salary" else "Transport"
+            listOf(if (txType == TransactionType.INCOME) "Salary" else "Transport")
         )
     }
     var txNote by remember { mutableStateOf("") }
@@ -194,6 +210,11 @@ fun EntryScreen(
     val smoothScroll = rememberSmoothScrollConnection(scrollState)
     val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
 
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
@@ -202,13 +223,45 @@ fun EntryScreen(
             .verticalScroll(scrollState, flingBehavior = silkyFling)
             .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp)
     ) {
-        Column {
-            Text(strings.newEntry, style = MaterialTheme.typography.headlineMedium)
-            Text(
-                text = strings.newEntrySubtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(strings.newEntry, style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    text = strings.newEntrySubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (bundle.banks.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                    modifier = Modifier.testTag("entry_live_total_balance_badge")
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "${strings.totalBalanceBanks} ${bundle.banks.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        AutoFitAmountText(
+                            text = DateUtils.formatMoney(bundle.totalBalanceAllBanks),
+                            style = MonoTitleSmallBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            minFontSize = 11.sp,
+                            textAlign = TextAlign.End
+                        )
+                    }
+                }
+            }
         }
 
         EntryTabBar(
@@ -235,7 +288,9 @@ fun EntryScreen(
                                 labelProvider = { if (it == TransactionType.INCOME) strings.incomePlus else strings.expensesMinus },
                                 onSelect = { type ->
                                     txType = type
-                                    txCategory = if (type == TransactionType.INCOME) "Salary" else "Transport"
+                                    txSelectedCategories = listOf(
+                                        if (type == TransactionType.INCOME) "Salary" else "Transport"
+                                    )
                                 },
                                 testTagProvider = { "tx_type_${it.name.lowercase()}" }
                             )
@@ -328,9 +383,9 @@ fun EntryScreen(
 
                             CategorySelectorSection(
                                 availableCategories = availableCategories,
-                                selectedCategory = txCategory,
-                                onSelectCategory = { cat ->
-                                    txCategory = cat
+                                selectedCategories = txSelectedCategories,
+                                onUpdateSelectedCategories = { cats ->
+                                    txSelectedCategories = cats
                                     txError = null
                                 },
                                 onAddNewCategory = { showAddCategoryDialog = true }
@@ -341,7 +396,8 @@ fun EntryScreen(
                                     onDismiss = { showAddCategoryDialog = false },
                                     onConfirm = { name ->
                                         onAddCustomCategory(name) { added ->
-                                            txCategory = added
+                                            val (next, ok) = toggleCategorySelection(txSelectedCategories, added)
+                                            txSelectedCategories = if (ok) next else listOf(added)
                                             showAddCategoryDialog = false
                                         }
                                     }
@@ -356,21 +412,24 @@ fun EntryScreen(
                                 onClick = {
                                     val amt = txAmount.toDoubleOrNull()
                                     val bank = selectedSummary?.bank
+                                    val joinedCategory = joinCategorySelection(txSelectedCategories)
                                     when {
                                         amt == null || !amt.isFinite() || amt <= 0.0 -> txError = "Enter a valid amount greater than 0."
                                         amt > 1_000_000_000.0 -> txError = "Amount cannot exceed 1,000,000,000."
-                                        txCategory.trim().isEmpty() -> txError = "Please select a category."
+                                        joinedCategory.isEmpty() -> txError = "Please select at least one category."
                                         else -> onSaveTransaction(
                                             txType,
                                             amt,
-                                            txCategory.trim().take(50),
+                                            joinedCategory,
                                             bank,
                                             txNote,
                                             txEpochDay
                                         ) {
                                             txAmount = ""
                                             txNote = ""
-                                            txCategory = if (txType == TransactionType.INCOME) "Salary" else "Transport"
+                                            txSelectedCategories = listOf(
+                                                if (txType == TransactionType.INCOME) "Salary" else "Transport"
+                                            )
                                         }
                                     }
                                 },
@@ -390,6 +449,11 @@ fun EntryScreen(
                             }
                     }
                 }
+                RecentTransactionsCardSection(
+                    transactions = bundle.transactions.take(4),
+                    strings = strings,
+                    isDark = isDark
+                )
             }
             EntryTab.MEAL -> {
                 Card(
@@ -493,6 +557,11 @@ fun EntryScreen(
                             }
                     }
                 }
+                RecentMealsCardSection(
+                    meals = bundle.meals.take(4),
+                    strings = strings,
+                    isDark = isDark
+                )
             }
             EntryTab.BAJAR -> {
                 Card(
@@ -614,6 +683,11 @@ fun EntryScreen(
                             }
                     }
                 }
+                RecentBajarCardSection(
+                    bajarList = bundle.bajar.take(4),
+                    strings = strings,
+                    isDark = isDark
+                )
             }
             EntryTab.INTER_TRANSFER -> {
                 Card(
@@ -808,8 +882,13 @@ fun EntryScreen(
                         }
                     }
                 }
+                RecentTransfersCardSection(
+                    transfers = bundle.transfers.take(4),
+                    strings = strings
+                )
             }
         }
+    }
     }
 
     if (showAddBankDialog) {
@@ -820,6 +899,271 @@ fun EntryScreen(
                 showAddBankDialog = false
             }
         )
+    }
+}
+
+@Composable
+private fun RecentTransactionsCardSection(
+    transactions: List<FinanceTransaction>,
+    strings: AppStrings,
+    isDark: Boolean,
+) {
+    val incomeTint = adaptiveIncomeColor(isDark)
+    val expenseTint = adaptiveExpenseColor(isDark)
+    val incomeBg = adaptiveBadgeBg(IncomeGreenBg, incomeTint, isDark)
+    val expenseBg = adaptiveBadgeBg(ExpenseCoralBg, expenseTint, isDark)
+
+    RecentEntrySectionShell(
+        title = "${strings.tabIncomeExp} • ${strings.recentEntriesTitle}",
+        emptyMessage = strings.recentIncomeExpEmpty,
+        isEmpty = transactions.isEmpty(),
+        testTag = "recent_entries_income_exp"
+    ) {
+        transactions.forEach { tx ->
+            val isInc = tx.type == TransactionType.INCOME.name
+            val tint = if (isInc) incomeTint else expenseTint
+            val bg = if (isInc) incomeBg else expenseBg
+            val sub = buildString {
+                append(DateUtils.epochDayToDisplayDate(tx.dateEpochDay))
+                append(" • ")
+                append(tx.bankName)
+                tx.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    append(" • ")
+                    append(it)
+                }
+            }
+            val amt = DateUtils.formatMoney(tx.amount)
+            RecentEntryItemRow(
+                icon = if (isInc) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                iconTint = tint,
+                badgeBg = bg,
+                title = tx.category,
+                subtitle = sub,
+                trailingText = if (isInc) "+$amt" else "-$amt",
+                trailingColor = tint
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentMealsCardSection(
+    meals: List<MealLog>,
+    strings: AppStrings,
+    isDark: Boolean,
+) {
+    val mealTint = adaptiveMealColor(isDark)
+    val mealBg = adaptiveBadgeBg(MealTealBg, mealTint, isDark)
+
+    RecentEntrySectionShell(
+        title = "${strings.tabMeal} • ${strings.recentEntriesTitle}",
+        emptyMessage = strings.recentMealEmpty,
+        isEmpty = meals.isEmpty(),
+        testTag = "recent_entries_meal"
+    ) {
+        meals.forEach { m ->
+            val bStr = DateUtils.formatMealCount(m.breakfastCount)
+            val lStr = DateUtils.formatMealCount(m.lunchCount)
+            val dStr = DateUtils.formatMealCount(m.dinnerCount)
+            val sub = buildString {
+                append("B: $bStr • L: $lStr • D: $dStr")
+                m.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    append(" • ")
+                    append(it)
+                }
+            }
+            RecentEntryItemRow(
+                icon = Icons.Rounded.Restaurant,
+                iconTint = mealTint,
+                badgeBg = mealBg,
+                title = DateUtils.epochDayToDisplayDate(m.dateEpochDay),
+                subtitle = sub,
+                trailingText = "${DateUtils.formatMealCount(m.totalMeals)} ${strings.mealsUnit}",
+                trailingColor = mealTint
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentBajarCardSection(
+    bajarList: List<BajarLog>,
+    strings: AppStrings,
+    isDark: Boolean,
+) {
+    val bajarTint = adaptiveBajarColor(isDark)
+    val bajarBg = adaptiveBadgeBg(BajarAmberBg, bajarTint, isDark)
+
+    RecentEntrySectionShell(
+        title = "${strings.tabBajar} • ${strings.recentEntriesTitle}",
+        emptyMessage = strings.recentBajarEmpty,
+        isEmpty = bajarList.isEmpty(),
+        testTag = "recent_entries_bajar"
+    ) {
+        bajarList.forEach { b ->
+            val sub = buildString {
+                append(DateUtils.epochDayToDisplayDate(b.dateEpochDay))
+                append(" • ")
+                append(b.bankName)
+                b.quantityNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    append(" • ")
+                    append(it)
+                }
+            }
+            RecentEntryItemRow(
+                icon = Icons.Rounded.ShoppingBasket,
+                iconTint = bajarTint,
+                badgeBg = bajarBg,
+                title = b.itemTitle,
+                subtitle = sub,
+                trailingText = "-${DateUtils.formatMoney(b.amount)}",
+                trailingColor = bajarTint
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentTransfersCardSection(
+    transfers: List<TransferLog>,
+    strings: AppStrings,
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+
+    RecentEntrySectionShell(
+        title = "${strings.tabTransfer} • ${strings.recentEntriesTitle}",
+        emptyMessage = strings.recentTransferEmpty,
+        isEmpty = transfers.isEmpty(),
+        testTag = "recent_entries_transfer"
+    ) {
+        transfers.forEach { tr ->
+            val sub = buildString {
+                append(DateUtils.epochDayToDisplayDate(tr.dateEpochDay))
+                tr.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    append(" • ")
+                    append(it)
+                }
+            }
+            RecentEntryItemRow(
+                icon = Icons.Rounded.SwapHoriz,
+                iconTint = primaryColor,
+                badgeBg = primaryBg,
+                title = "${tr.fromBankName} ➔ ${tr.toBankName}",
+                subtitle = sub,
+                trailingText = DateUtils.formatMoney(tr.amount),
+                trailingColor = primaryColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentEntrySectionShell(
+    title: String,
+    emptyMessage: String,
+    isEmpty: Boolean,
+    testTag: String,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        if (isEmpty) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = emptyMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        } else {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun RecentEntryItemRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: androidx.compose.ui.graphics.Color,
+    badgeBg: androidx.compose.ui.graphics.Color,
+    title: String,
+    subtitle: String,
+    trailingText: String,
+    trailingColor: androidx.compose.ui.graphics.Color,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = badgeBg,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            AutoFitAmountText(
+                text = trailingText,
+                style = MonoTitleSmallBold,
+                color = trailingColor,
+                minFontSize = 10.sp,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(max = 118.dp)
+            )
+        }
     }
 }
 

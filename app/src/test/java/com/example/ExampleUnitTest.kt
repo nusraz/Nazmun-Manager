@@ -11,8 +11,14 @@ import com.example.model.LedgerConstants
 import com.example.model.MealLog
 import com.example.model.ReportPeriodMode
 import com.example.model.TransactionType
+import com.example.model.TransferLog
 import com.example.ui.components.SmoothVerticalScrollController
 import com.example.ui.components.filterSimilarCategories
+import com.example.ui.components.joinCategorySelection
+import com.example.ui.components.parseCategorySelection
+import com.example.ui.components.toggleCategorySelection
+import com.example.ui.screens.formatSearchNumericTokens
+import com.example.ui.screens.matchesModifySearch
 import com.example.util.AppConfig
 import com.example.util.AppLanguage
 import com.example.util.DateUtils
@@ -20,7 +26,10 @@ import com.example.util.StatementBuilder
 import com.example.util.StatementEntryKind
 import com.example.util.appStringsFor
 import com.example.viewmodel.LedgerDataBundle
+import com.example.viewmodel.OptimisticLedgerPatch
+import com.example.viewmodel.applyOptimisticLedgerPatch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -938,5 +947,160 @@ class ExampleUnitTest {
                 requiredCode = 1L
             )
         )
+    }
+
+    @Test
+    fun optimisticLedgerPatch_updatesAllBalancesImmediatelyWithoutWaitingForRemote() {
+        val bankA = BankAccount(id = "b_a", name = "Cash", openingBalance = 1000.0)
+        val bankB = BankAccount(id = "b_b", name = "Bkash", openingBalance = 500.0)
+        val base = LedgerDataBundle(banks = listOf(bankA, bankB))
+        assertEquals(1500.0, base.totalBalanceAllBanks, 0.01)
+
+        val day = DateUtils.calendarToEpochDay(2026, 10, 10)
+        val txInc = FinanceTransaction(
+            id = "tx_1",
+            type = TransactionType.INCOME.name,
+            amount = 2000.0,
+            category = "Salary",
+            bankId = bankA.id,
+            bankName = bankA.name,
+            dateEpochDay = day,
+            yearMonth = "2026-11",
+            year = 2026L
+        )
+        val bajar = BajarLog(
+            id = "bj_1",
+            itemTitle = "Rice",
+            amount = 300.0,
+            bankId = bankB.id,
+            bankName = bankB.name,
+            dateEpochDay = day,
+            yearMonth = "2026-11",
+            year = 2026L
+        )
+        val transfer = TransferLog(
+            id = "tr_1",
+            fromBankId = bankA.id,
+            fromBankName = bankA.name,
+            toBankId = bankB.id,
+            toBankName = bankB.name,
+            amount = 400.0,
+            dateEpochDay = day,
+            yearMonth = "2026-11",
+            year = 2026L
+        )
+
+        val patched = applyOptimisticLedgerPatch(
+            base,
+            OptimisticLedgerPatch(
+                addedTxs = listOf(txInc),
+                addedBajar = listOf(bajar),
+                addedTransfers = listOf(transfer)
+            )
+        )
+        // bankA: 1000 + 2000 - 400 = 2600; bankB: 500 - 300 + 400 = 600; total = 3200
+        assertEquals(3200.0, patched.totalBalanceAllBanks, 0.01)
+        assertEquals(2600.0, patched.bankSummaries.first { it.bank.id == bankA.id }.currentBalance, 0.01)
+        assertEquals(600.0, patched.bankSummaries.first { it.bank.id == bankB.id }.currentBalance, 0.01)
+
+        // When Firestore snapshot catches up with tx_1 already included, patch deduplicates cleanly
+        val remoteCaughtUp = LedgerDataBundle(banks = listOf(bankA, bankB), transactions = listOf(txInc))
+        val reconciled = applyOptimisticLedgerPatch(
+            remoteCaughtUp,
+            OptimisticLedgerPatch(addedTxs = listOf(txInc))
+        )
+        assertEquals(1, reconciled.transactions.size)
+        assertEquals(3500.0, reconciled.totalBalanceAllBanks, 0.01)
+
+        // Deleting tx_1 via optimistic patch immediately subtracts it
+        val deleted = applyOptimisticLedgerPatch(
+            remoteCaughtUp,
+            OptimisticLedgerPatch(deletedTxIds = setOf("tx_1"))
+        )
+        assertTrue(deleted.transactions.isEmpty())
+        assertEquals(1500.0, deleted.totalBalanceAllBanks, 0.01)
+    }
+
+    @Test
+    fun categoryMultiSelect_parsesJoinsTogglesAndEnforcesFirestoreMaxLength() {
+        val parsed = parseCategorySelection("Food, Transport, food,  ")
+        assertEquals(listOf("Food", "Transport"), parsed)
+
+        val (added, ok1) = toggleCategorySelection(parsed, "Loan")
+        assertTrue(ok1)
+        assertEquals("Food, Transport, Loan", joinCategorySelection(added))
+
+        val (removed, ok2) = toggleCategorySelection(added, "Transport")
+        assertTrue(ok2)
+        assertEquals(listOf("Food", "Loan"), removed)
+
+        // Exceeding 50 chars returns unchanged list + false
+        val longBase = listOf("VeryLongCategoryNameOne", "VeryLongCategoryNameTwo")
+        val (rejected, okLimit) = toggleCategorySelection(longBase, "ThirdExtraLongCategory")
+        assertFalse(okLimit)
+        assertEquals(longBase, rejected)
+    }
+
+    @Test
+    fun modifySearch_matchesAmountsDigitsGroupedAndCurrencyInputs() {
+        val tokens = formatSearchNumericTokens(1500.0, 2.5)
+        val searchText = "grocery\neastern bank\n$tokens"
+
+        assertTrue(matchesModifySearch(searchText, "500"))
+        assertTrue(matchesModifySearch(searchText, "1500"))
+        assertTrue(matchesModifySearch(searchText, "1,500"))
+        assertTrue(matchesModifySearch(searchText, "৳1,500"))
+        assertTrue(matchesModifySearch(searchText, "2.5"))
+        assertTrue(matchesModifySearch(searchText, "eastern"))
+        assertFalse(matchesModifySearch(searchText, "9999"))
+    }
+
+    @Test
+    fun pdfChronologicalHelpers_orderEntriesSeriallyFromStartToEndOfPeriod() {
+        val bank = BankAccount(id = "b1", name = "Main", openingBalance = 0.0)
+        val day1 = DateUtils.calendarToEpochDay(2026, 10, 1)
+        val day10 = DateUtils.calendarToEpochDay(2026, 10, 10)
+        val day25 = DateUtils.calendarToEpochDay(2026, 10, 25)
+
+        val txs = listOf(
+            FinanceTransaction("t_late", TransactionType.EXPENSE.name, 400.0, "Loan", bank.id, bank.name, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction("t_early", TransactionType.INCOME.name, 1000.0, "Salary", bank.id, bank.name, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction("t_mid", TransactionType.EXPENSE.name, 200.0, "Food, Loan", bank.id, bank.name, dateEpochDay = day10, yearMonth = "2026-11", year = 2026L)
+        )
+        val meals = listOf(
+            MealLog("m_late", breakfastCount = 1.0, lunchCount = 1.0, dinnerCount = 0.0, totalMeals = 2.0, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
+            MealLog("m_early", breakfastCount = 1.0, lunchCount = 0.0, dinnerCount = 0.0, totalMeals = 1.0, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L)
+        )
+        val transfers = listOf(
+            TransferLog("tr_late", bank.id, bank.name, "b2", "Bkash", amount = 250.0, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
+            TransferLog("tr_early", bank.id, bank.name, "b2", "Bkash", amount = 100.0, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L)
+        )
+
+        val bundle = LedgerDataBundle(banks = listOf(bank), transactions = txs, meals = meals, transfers = transfers)
+        val statement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Test",
+            transactions = txs,
+            bajar = emptyList(),
+            meals = meals,
+            transfers = transfers,
+            bankSummaries = bundle.bankSummaries
+        )
+
+        val pdfRows = StatementBuilder.pdfChronologicalLedgerRows(statement)
+        assertEquals(listOf("t_early", "t_mid", "t_late"), pdfRows.map { it.id })
+        assertEquals(1000.0, pdfRows[0].runningNet, 0.01)
+        assertEquals(800.0, pdfRows[1].runningNet, 0.01)
+        assertEquals(400.0, pdfRows[2].runningNet, 0.01)
+
+        val pdfLoans = StatementBuilder.pdfChronologicalLoanRows(statement)
+        assertEquals(listOf("t_mid", "t_late"), pdfLoans.map { it.id })
+
+        val pdfMeals = StatementBuilder.pdfChronologicalMeals(statement)
+        assertEquals(listOf("m_early", "m_late"), pdfMeals.map { it.id })
+
+        val pdfTransfers = StatementBuilder.pdfChronologicalTransferRows(statement)
+        assertEquals(listOf("tr_early", "tr_late"), pdfTransfers.map { it.id })
     }
 }

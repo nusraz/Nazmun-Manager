@@ -84,9 +84,14 @@ object ReportExporter {
         val safeName = periodTitle.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val csvFile = File(reportsDir, "Nazmun_Manager_$safeName.csv")
 
+        val orderedTx = transactions.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
+        val orderedBajar = bajar.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
+        val orderedTransfers = transfers.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
+        val orderedMeals = meals.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
+
         val csv = buildString {
             appendLine("Section,Date,TypeOrMeal,TitleOrCategory,Bank,AmountOrTotalMeals,Details")
-            transactions.forEach { tx ->
+            orderedTx.forEach { tx ->
                 appendLine(
                     listOf(
                         "Transaction",
@@ -99,7 +104,7 @@ object ReportExporter {
                     ).joinToString(",")
                 )
             }
-            bajar.forEach { b ->
+            orderedBajar.forEach { b ->
                 appendLine(
                     listOf(
                         "Bajar",
@@ -112,7 +117,7 @@ object ReportExporter {
                     ).joinToString(",")
                 )
             }
-            transfers.forEach { tr ->
+            orderedTransfers.forEach { tr ->
                 appendLine(
                     listOf(
                         "InterTransfer",
@@ -125,7 +130,7 @@ object ReportExporter {
                     ).joinToString(",")
                 )
             }
-            meals.forEach { m ->
+            orderedMeals.forEach { m ->
                 appendLine(
                     listOf(
                         "Meal",

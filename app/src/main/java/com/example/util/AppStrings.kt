@@ -129,7 +129,7 @@ data class AppStrings(
     // Modify Screen
     val modifyTitle: String = "Modify & Manage",
     val modifySubtitle: String = "Edit or remove entries & accounts",
-    val searchPlaceholder: String = "Search entries, notes, banks...",
+    val searchPlaceholder: String = "Search entries, amounts, notes, banks...",
     val filterAll: String = "All",
     val filterIncome: String = "Income",
     val filterExpenses: String = "Expenses",
@@ -186,6 +186,16 @@ data class AppStrings(
     val checkForUpdatesLabel: String = "Check for Updates",
     val appUpToDateMsg: String = "You are on the latest version",
     val releaseNotesLabel: String = "What's New",
+
+    // Recent Entries & Multi-Category & Sync
+    val recentEntriesTitle: String = "Latest 4 Entries",
+    val recentIncomeExpEmpty: String = "No income or expense entries recorded yet.",
+    val recentMealEmpty: String = "No meal entries recorded yet.",
+    val recentBajarEmpty: String = "No bajar entries recorded yet.",
+    val recentTransferEmpty: String = "No inter-transfer entries recorded yet.",
+    val multiCategoryHint: String = "Tap to select 1 or more categories",
+    val selectedCountSuffix: String = "selected",
+    val syncedUpToDate: String = "Synced & up to date",
 )
 
 val EnglishStrings = AppStrings()
@@ -309,7 +319,7 @@ val BanglaStrings = AppStrings(
 
     modifyTitle = "পরিবর্তন ও পরিচালনা",
     modifySubtitle = "যেকোনো এন্ট্রি বা ব্যাংক এডিট বা ডিলিট করুন",
-    searchPlaceholder = "এন্ট্রি, নোট বা ব্যাংক খুঁজুন...",
+    searchPlaceholder = "এন্ট্রি, পরিমাণ/অংক, নোট বা ব্যাংক খুঁজুন...",
     filterAll = "সব",
     filterIncome = "আয়",
     filterExpenses = "খরচ",
@@ -364,6 +374,15 @@ val BanglaStrings = AppStrings(
     checkForUpdatesLabel = "আপডেট চেক করুন",
     appUpToDateMsg = "আপনি সর্বশেষ ভার্সন ব্যবহার করছেন",
     releaseNotesLabel = "নতুন পরিবর্তন",
+
+    recentEntriesTitle = "সর্বশেষ ৪টি এন্ট্রি",
+    recentIncomeExpEmpty = "এখনো কোনো আয় বা খরচের এন্ট্রি নেই।",
+    recentMealEmpty = "এখনো কোনো মিল এন্ট্রি নেই।",
+    recentBajarEmpty = "এখনো কোনো বাজার এন্ট্রি নেই।",
+    recentTransferEmpty = "এখনো কোনো ইন্টার ট্রান্সফার এন্ট্রি নেই।",
+    multiCategoryHint = "একাধিক ক্যাটাগরি নির্বাচন করতে ট্যাপ করুন",
+    selectedCountSuffix = "টি নির্বাচিত",
+    syncedUpToDate = "ডাটা রিফ্রেশ ও সিঙ্ক সম্পন্ন",
 )
 
 val HindiStrings = AppStrings(
@@ -485,7 +504,7 @@ val HindiStrings = AppStrings(
 
     modifyTitle = "संशोधित और प्रबंधित करें",
     modifySubtitle = "एंट्री और खातों को संपादित या हटाएं",
-    searchPlaceholder = "एंट्री, नोट्स या बैंक खोजें...",
+    searchPlaceholder = "एंट्री, राशि, नोट्स या बैंक खोजें...",
     filterAll = "सभी",
     filterIncome = "आय",
     filterExpenses = "खर्च",
@@ -540,6 +559,15 @@ val HindiStrings = AppStrings(
     checkForUpdatesLabel = "अपडेट जांचें",
     appUpToDateMsg = "आप नवीनतम संस्करण का उपयोग कर रहे हैं",
     releaseNotesLabel = "नया क्या है",
+
+    recentEntriesTitle = "नवीनतम 4 एंट्री",
+    recentIncomeExpEmpty = "अभी कोई आय या खर्च एंट्री नहीं है।",
+    recentMealEmpty = "अभी कोई मील एंट्री नहीं है।",
+    recentBajarEmpty = "अभी कोई बाज़ार एंट्री नहीं है।",
+    recentTransferEmpty = "अभी कोई इंटर ट्रांसफर एंट्री नहीं है।",
+    multiCategoryHint = "एक से अधिक श्रेणी चुनने के लिए टैप करें",
+    selectedCountSuffix = "चयनित",
+    syncedUpToDate = "डेटा सिंक और अपडेट हो गया",
 )
 
 val ArabicStrings = AppStrings(
@@ -661,7 +689,7 @@ val ArabicStrings = AppStrings(
 
     modifyTitle = "تعديل وإدارة",
     modifySubtitle = "تحرير أو حذف الإدخالات والحسابات",
-    searchPlaceholder = "ابحث عن معاملة أو ملاحظة...",
+    searchPlaceholder = "ابحث عن معاملة، مبلغ أو ملاحظة...",
     filterAll = "الكل",
     filterIncome = "الدخل",
     filterExpenses = "المصروفات",
@@ -716,4 +744,9 @@ val ArabicStrings = AppStrings(
     checkForUpdatesLabel = "التحقق من التحديثات",
     appUpToDateMsg = "أنت تستخدم أحدث إصدار",
     releaseNotesLabel = "ما الجديد",
+
+    recentEntriesTitle = "أحدث 4 إدخالات",
+    multiCategoryHint = "اضغط لاختيار فئة أو أكثر",
+    selectedCountSuffix = "محدد",
+    syncedUpToDate = "تم التحديث والمزامنة",
 )

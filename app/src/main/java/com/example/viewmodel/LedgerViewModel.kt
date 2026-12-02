@@ -18,10 +18,14 @@ import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.model.TransferLog
 import com.example.model.UiState
+import com.example.model.epochMillisFast
 import com.example.util.DateUtils
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,9 +35,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 @Immutable
 data class LedgerDataBundle(
@@ -45,6 +50,165 @@ data class LedgerDataBundle(
     val bankSummaries: List<BankSummary> = computeBankSummaries(banks, transactions, bajar, transfers),
     val totalBalanceAllBanks: Double = bankSummaries.sumOf { it.currentBalance },
 )
+
+internal data class OptimisticLedgerPatch(
+    val addedBanks: List<BankAccount> = emptyList(),
+    val updatedBanks: Map<String, BankAccount> = emptyMap(),
+    val deletedBankIds: Set<String> = emptySet(),
+    val addedTxs: List<FinanceTransaction> = emptyList(),
+    val updatedTxs: Map<String, FinanceTransaction> = emptyMap(),
+    val deletedTxIds: Set<String> = emptySet(),
+    val addedMeals: List<MealLog> = emptyList(),
+    val updatedMeals: Map<String, MealLog> = emptyMap(),
+    val deletedMealIds: Set<String> = emptySet(),
+    val addedBajar: List<BajarLog> = emptyList(),
+    val updatedBajar: Map<String, BajarLog> = emptyMap(),
+    val deletedBajarIds: Set<String> = emptySet(),
+    val addedTransfers: List<TransferLog> = emptyList(),
+    val updatedTransfers: Map<String, TransferLog> = emptyMap(),
+    val deletedTransferIds: Set<String> = emptySet(),
+) {
+    val isEmpty: Boolean
+        get() = addedBanks.isEmpty() && updatedBanks.isEmpty() && deletedBankIds.isEmpty() &&
+            addedTxs.isEmpty() && updatedTxs.isEmpty() && deletedTxIds.isEmpty() &&
+            addedMeals.isEmpty() && updatedMeals.isEmpty() && deletedMealIds.isEmpty() &&
+            addedBajar.isEmpty() && updatedBajar.isEmpty() && deletedBajarIds.isEmpty() &&
+            addedTransfers.isEmpty() && updatedTransfers.isEmpty() && deletedTransferIds.isEmpty()
+}
+
+internal fun applyOptimisticLedgerPatch(
+    base: LedgerDataBundle,
+    patch: OptimisticLedgerPatch,
+): LedgerDataBundle {
+    if (patch.isEmpty) return base
+
+    val banks = if (patch.addedBanks.isEmpty() && patch.updatedBanks.isEmpty() && patch.deletedBankIds.isEmpty()) {
+        base.banks
+    } else {
+        val remoteIds = HashSet<String>(base.banks.size * 2)
+        val merged = ArrayList<BankAccount>(base.banks.size + patch.addedBanks.size)
+        for (b in base.banks) {
+            remoteIds.add(b.id)
+            if (b.id !in patch.deletedBankIds) {
+                merged.add(patch.updatedBanks[b.id] ?: b)
+            }
+        }
+        for (added in patch.addedBanks) {
+            if (added.id !in remoteIds && added.id !in patch.deletedBankIds) {
+                merged.add(patch.updatedBanks[added.id] ?: added)
+            }
+        }
+        merged.sortBy { it.name.lowercase() }
+        merged
+    }
+
+    val txs = if (patch.addedTxs.isEmpty() && patch.updatedTxs.isEmpty() && patch.deletedTxIds.isEmpty()) {
+        base.transactions
+    } else {
+        val remoteIds = HashSet<String>(base.transactions.size * 2)
+        val merged = ArrayList<FinanceTransaction>(base.transactions.size + patch.addedTxs.size)
+        for (tx in base.transactions) {
+            remoteIds.add(tx.id)
+            if (tx.id !in patch.deletedTxIds) {
+                merged.add(patch.updatedTxs[tx.id] ?: tx)
+            }
+        }
+        for (added in patch.addedTxs) {
+            if (added.id !in remoteIds && added.id !in patch.deletedTxIds) {
+                merged.add(patch.updatedTxs[added.id] ?: added)
+            }
+        }
+        merged.sortWith(
+            compareByDescending<FinanceTransaction> { it.dateEpochDay }
+                .thenByDescending { it.createdAt.epochMillisFast }
+                .thenByDescending { it.id }
+        )
+        merged
+    }
+
+    val meals = if (patch.addedMeals.isEmpty() && patch.updatedMeals.isEmpty() && patch.deletedMealIds.isEmpty()) {
+        base.meals
+    } else {
+        val remoteIds = HashSet<String>(base.meals.size * 2)
+        val merged = ArrayList<MealLog>(base.meals.size + patch.addedMeals.size)
+        for (m in base.meals) {
+            remoteIds.add(m.id)
+            if (m.id !in patch.deletedMealIds) {
+                merged.add(patch.updatedMeals[m.id] ?: m)
+            }
+        }
+        for (added in patch.addedMeals) {
+            if (added.id !in remoteIds && added.id !in patch.deletedMealIds) {
+                merged.add(patch.updatedMeals[added.id] ?: added)
+            }
+        }
+        merged.sortWith(
+            compareByDescending<MealLog> { it.dateEpochDay }
+                .thenByDescending { it.createdAt.epochMillisFast }
+                .thenByDescending { it.id }
+        )
+        merged
+    }
+
+    val bajar = if (patch.addedBajar.isEmpty() && patch.updatedBajar.isEmpty() && patch.deletedBajarIds.isEmpty()) {
+        base.bajar
+    } else {
+        val remoteIds = HashSet<String>(base.bajar.size * 2)
+        val merged = ArrayList<BajarLog>(base.bajar.size + patch.addedBajar.size)
+        for (b in base.bajar) {
+            remoteIds.add(b.id)
+            if (b.id !in patch.deletedBajarIds) {
+                merged.add(patch.updatedBajar[b.id] ?: b)
+            }
+        }
+        for (added in patch.addedBajar) {
+            if (added.id !in remoteIds && added.id !in patch.deletedBajarIds) {
+                merged.add(patch.updatedBajar[added.id] ?: added)
+            }
+        }
+        merged.sortWith(
+            compareByDescending<BajarLog> { it.dateEpochDay }
+                .thenByDescending { it.createdAt.epochMillisFast }
+                .thenByDescending { it.id }
+        )
+        merged
+    }
+
+    val transfers = if (patch.addedTransfers.isEmpty() && patch.updatedTransfers.isEmpty() && patch.deletedTransferIds.isEmpty()) {
+        base.transfers
+    } else {
+        val remoteIds = HashSet<String>(base.transfers.size * 2)
+        val merged = ArrayList<TransferLog>(base.transfers.size + patch.addedTransfers.size)
+        for (tr in base.transfers) {
+            remoteIds.add(tr.id)
+            if (tr.id !in patch.deletedTransferIds) {
+                merged.add(patch.updatedTransfers[tr.id] ?: tr)
+            }
+        }
+        for (added in patch.addedTransfers) {
+            if (added.id !in remoteIds && added.id !in patch.deletedTransferIds) {
+                merged.add(patch.updatedTransfers[added.id] ?: added)
+            }
+        }
+        merged.sortWith(
+            compareByDescending<TransferLog> { it.dateEpochDay }
+                .thenByDescending { it.createdAt.epochMillisFast }
+                .thenByDescending { it.id }
+        )
+        merged
+    }
+
+    val summaries = computeBankSummaries(banks, txs, bajar, transfers)
+    return LedgerDataBundle(
+        banks = banks,
+        transactions = txs,
+        meals = meals,
+        bajar = bajar,
+        transfers = transfers,
+        bankSummaries = summaries,
+        totalBalanceAllBanks = summaries.sumOf { it.currentBalance },
+    )
+}
 
 private fun computeBankSummaries(
     banks: List<BankAccount>,
@@ -128,6 +292,11 @@ class LedgerViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _optimisticPatch = MutableStateFlow(OptimisticLedgerPatch())
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
 
@@ -146,7 +315,7 @@ class LedgerViewModel(
             initialValue = SheetsSyncConfig()
         )
 
-    val ledgerState: StateFlow<UiState<LedgerDataBundle>> = combine(
+    private val firestoreBundleFlow: Flow<LedgerDataBundle> = combine(
         repository.observeBanks(currentUserId),
         repository.observeTransactions(currentUserId),
         repository.observeMeals(currentUserId),
@@ -154,7 +323,6 @@ class LedgerViewModel(
         repository.observeTransfers(currentUserId),
     ) { banks, txs, meals, bajar, transfers ->
         val summaries = computeBankSummaries(banks, txs, bajar, transfers)
-        val total = summaries.sumOf { it.currentBalance }
         LedgerDataBundle(
             banks = banks,
             transactions = txs,
@@ -162,11 +330,16 @@ class LedgerViewModel(
             bajar = bajar,
             transfers = transfers,
             bankSummaries = summaries,
-            totalBalanceAllBanks = total,
+            totalBalanceAllBanks = summaries.sumOf { it.currentBalance },
         )
+    }.flowOn(Dispatchers.Default)
+
+    val ledgerState: StateFlow<UiState<LedgerDataBundle>> = combine(
+        firestoreBundleFlow,
+        _optimisticPatch
+    ) { remoteBundle, patch ->
+        UiState.Success(applyOptimisticLedgerPatch(remoteBundle, patch)) as UiState<LedgerDataBundle>
     }
-        .map<LedgerDataBundle, UiState<LedgerDataBundle>> { UiState.Success(it) }
-        .flowOn(Dispatchers.Default)
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -181,6 +354,25 @@ class LedgerViewModel(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = UiState.Loading
         )
+
+    fun refreshLedger() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            val res = repository.syncFromServer(currentUserId)
+            delay(280)
+            _isRefreshing.value = false
+            res.fold(
+                onSuccess = {
+                    _optimisticPatch.value = OptimisticLedgerPatch()
+                    _messages.tryEmit("Synced & up to date")
+                },
+                onFailure = {
+                    _messages.tryEmit("Showing latest saved data")
+                }
+            )
+        }
+    }
 
     fun shiftMonth(delta: Int) {
         _selectedYearMonth.value = DateUtils.shiftYearMonth(_selectedYearMonth.value, delta)
@@ -218,6 +410,18 @@ class LedgerViewModel(
         }
     }
 
+    private fun currentBundleOrNull(): LedgerDataBundle? =
+        (ledgerState.value as? UiState.Success)?.data
+
+    private fun newOptimisticId(): String = UUID.randomUUID().toString()
+
+    private fun schedulePatchCleanup(cleanupBlock: (OptimisticLedgerPatch) -> OptimisticLedgerPatch) {
+        viewModelScope.launch {
+            delay(OPTIMISTIC_TTL_MILLIS)
+            _optimisticPatch.update(cleanupBlock)
+        }
+    }
+
     // --- Banks ---
 
     fun addBank(
@@ -226,9 +430,36 @@ class LedgerViewModel(
         openingBalance: Double,
         accentColorKey: String,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Bank added") {
-        repository.addBank(name, accountType, openingBalance, accentColorKey).map { Unit }.also {
-            if (it.isSuccess) onDone()
+    ) {
+        val cleanName = name.trim()
+        val safeColor = if (accentColorKey in LedgerRepository.ALLOWED_COLORS) accentColorKey else "EMERALD"
+        val docId = newOptimisticId()
+        val now = Timestamp.now()
+        val optimisticBank = BankAccount(
+            id = docId,
+            userId = currentUserId,
+            name = cleanName,
+            accountType = accountType.name,
+            openingBalance = openingBalance,
+            accentColorKey = safeColor,
+            createdAt = now,
+            updatedAt = now
+        )
+        _optimisticPatch.update { it.copy(addedBanks = it.addedBanks + optimisticBank) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.addBank(name, accountType, openingBalance, accentColorKey, presetId = docId)
+            res.fold(
+                onSuccess = {
+                    _messages.tryEmit("Bank added")
+                    schedulePatchCleanup { p -> p.copy(addedBanks = p.addedBanks.filterNot { b -> b.id == docId }) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(addedBanks = p.addedBanks.filterNot { b -> b.id == docId }) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -239,14 +470,50 @@ class LedgerViewModel(
         openingBalance: Double,
         accentColorKey: String,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Bank updated") {
-        repository.updateBank(bankId, name, accountType, openingBalance, accentColorKey).also {
-            if (it.isSuccess) onDone()
+    ) {
+        val existing = currentBundleOrNull()?.banks?.firstOrNull { it.id == bankId }
+        val cleanName = name.trim()
+        val safeColor = if (accentColorKey in LedgerRepository.ALLOWED_COLORS) accentColorKey else "EMERALD"
+        val patched = (existing ?: BankAccount(id = bankId, userId = currentUserId)).copy(
+            name = cleanName,
+            accountType = accountType.name,
+            openingBalance = openingBalance,
+            accentColorKey = safeColor,
+            updatedAt = Timestamp.now()
+        )
+        _optimisticPatch.update { it.copy(updatedBanks = it.updatedBanks + (bankId to patched)) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.updateBank(bankId, name, accountType, openingBalance, accentColorKey)
+            res.fold(
+                onSuccess = {
+                    _messages.tryEmit("Bank updated")
+                    schedulePatchCleanup { p -> p.copy(updatedBanks = p.updatedBanks - bankId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(updatedBanks = p.updatedBanks - bankId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
-    fun deleteBank(bankId: String) = launchInstantAction("Bank deleted") {
-        repository.deleteBank(bankId)
+    fun deleteBank(bankId: String) {
+        _optimisticPatch.update { it.copy(deletedBankIds = it.deletedBankIds + bankId) }
+        viewModelScope.launch {
+            val res = repository.deleteBank(bankId)
+            res.fold(
+                onSuccess = {
+                    _messages.tryEmit("Bank deleted")
+                    schedulePatchCleanup { p -> p.copy(deletedBankIds = p.deletedBankIds - bankId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(deletedBankIds = p.deletedBankIds - bankId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
+        }
     }
 
     // --- Income & Expense ---
@@ -259,20 +526,57 @@ class LedgerViewModel(
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("${type.label} saved") {
-        repository.addTransaction(
-            type = type,
+    ) {
+        val cleanCat = category.trim().ifEmpty { "General" }.take(50)
+        val safeBankId = bank?.id?.trim()?.ifEmpty { LedgerConstants.NO_BANK_ID }?.take(128) ?: LedgerConstants.NO_BANK_ID
+        val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+            LedgerConstants.NO_BANK_LABEL
+        } else {
+            bank?.name?.trim()?.ifEmpty { "Account" }?.take(60) ?: LedgerConstants.NO_BANK_LABEL
+        }
+        val cleanNote = note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }
+        val docId = newOptimisticId()
+        val now = Timestamp.now()
+        val optimisticTx = FinanceTransaction(
+            id = docId,
+            userId = currentUserId,
+            type = type.name,
             amount = amount,
-            category = category,
-            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
-            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
-            note = note,
-            dateEpochDay = dateEpochDay
-        ).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+            category = cleanCat,
+            bankId = safeBankId,
+            bankName = cleanBankName,
+            note = cleanNote,
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            createdAt = now,
+            updatedAt = now
+        )
+        _optimisticPatch.update { it.copy(addedTxs = it.addedTxs + optimisticTx) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.addTransaction(
+                type = type,
+                amount = amount,
+                category = category,
+                bankId = safeBankId,
+                bankName = cleanBankName,
+                note = note,
+                dateEpochDay = dateEpochDay,
+                presetId = docId
+            )
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("${type.label} saved")
+                    schedulePatchCleanup { p -> p.copy(addedTxs = p.addedTxs.filterNot { tx -> tx.id == docId }) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(addedTxs = p.addedTxs.filterNot { tx -> tx.id == docId }) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -285,27 +589,71 @@ class LedgerViewModel(
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Entry updated") {
-        repository.updateTransaction(
-            transactionId = transactionId,
-            type = type,
+    ) {
+        val existing = currentBundleOrNull()?.transactions?.firstOrNull { it.id == transactionId }
+        val cleanCat = category.trim().ifEmpty { "General" }.take(50)
+        val safeBankId = bank?.id?.trim()?.ifEmpty { LedgerConstants.NO_BANK_ID }?.take(128) ?: LedgerConstants.NO_BANK_ID
+        val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+            LedgerConstants.NO_BANK_LABEL
+        } else {
+            bank?.name?.trim()?.ifEmpty { "Account" }?.take(60) ?: LedgerConstants.NO_BANK_LABEL
+        }
+        val cleanNote = (note ?: "").trim().take(240).takeIf { it.isNotEmpty() }
+        val patched = (existing ?: FinanceTransaction(id = transactionId, userId = currentUserId, createdAt = Timestamp.now())).copy(
+            type = type.name,
             amount = amount,
-            category = category,
-            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
-            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
-            note = note,
-            dateEpochDay = dateEpochDay
-        ).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+            category = cleanCat,
+            bankId = safeBankId,
+            bankName = cleanBankName,
+            note = cleanNote,
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            updatedAt = Timestamp.now()
+        )
+        _optimisticPatch.update { it.copy(updatedTxs = it.updatedTxs + (transactionId to patched)) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.updateTransaction(
+                transactionId = transactionId,
+                type = type,
+                amount = amount,
+                category = category,
+                bankId = safeBankId,
+                bankName = cleanBankName,
+                note = note,
+                dateEpochDay = dateEpochDay
+            )
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Entry updated")
+                    schedulePatchCleanup { p -> p.copy(updatedTxs = p.updatedTxs - transactionId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(updatedTxs = p.updatedTxs - transactionId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
-    fun deleteTransaction(transactionId: String) = launchInstantAction("Entry deleted") {
-        repository.deleteTransaction(transactionId).also {
-            if (it.isSuccess) triggerAutoSyncIfEnabled()
+    fun deleteTransaction(transactionId: String) {
+        _optimisticPatch.update { it.copy(deletedTxIds = it.deletedTxIds + transactionId) }
+        viewModelScope.launch {
+            val res = repository.deleteTransaction(transactionId)
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Entry deleted")
+                    schedulePatchCleanup { p -> p.copy(deletedTxIds = p.deletedTxIds - transactionId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(deletedTxIds = p.deletedTxIds - transactionId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -318,12 +666,41 @@ class LedgerViewModel(
         dinner: Double,
         note: String?,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Meal hishab saved") {
-        repository.addMeal(dateEpochDay, breakfast, lunch, dinner, note).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+    ) {
+        val docId = newOptimisticId()
+        val total = breakfast + lunch + dinner
+        val cleanNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
+        val now = Timestamp.now()
+        val optimisticMeal = MealLog(
+            id = docId,
+            userId = currentUserId,
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            breakfastCount = breakfast,
+            lunchCount = lunch,
+            dinnerCount = dinner,
+            totalMeals = total,
+            note = cleanNote,
+            createdAt = now,
+            updatedAt = now
+        )
+        _optimisticPatch.update { it.copy(addedMeals = it.addedMeals + optimisticMeal) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.addMeal(dateEpochDay, breakfast, lunch, dinner, note, presetId = docId)
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Meal hishab saved")
+                    schedulePatchCleanup { p -> p.copy(addedMeals = p.addedMeals.filterNot { m -> m.id == docId }) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(addedMeals = p.addedMeals.filterNot { m -> m.id == docId }) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -335,18 +712,54 @@ class LedgerViewModel(
         dinner: Double,
         note: String?,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Meal updated") {
-        repository.updateMeal(mealId, dateEpochDay, breakfast, lunch, dinner, note).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+    ) {
+        val existing = currentBundleOrNull()?.meals?.firstOrNull { it.id == mealId }
+        val cleanNote = (note ?: "").trim().take(200).takeIf { it.isNotEmpty() }
+        val patched = (existing ?: MealLog(id = mealId, userId = currentUserId, createdAt = Timestamp.now())).copy(
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            breakfastCount = breakfast,
+            lunchCount = lunch,
+            dinnerCount = dinner,
+            totalMeals = breakfast + lunch + dinner,
+            note = cleanNote,
+            updatedAt = Timestamp.now()
+        )
+        _optimisticPatch.update { it.copy(updatedMeals = it.updatedMeals + (mealId to patched)) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.updateMeal(mealId, dateEpochDay, breakfast, lunch, dinner, note)
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Meal updated")
+                    schedulePatchCleanup { p -> p.copy(updatedMeals = p.updatedMeals - mealId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(updatedMeals = p.updatedMeals - mealId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
-    fun deleteMeal(mealId: String) = launchInstantAction("Meal deleted") {
-        repository.deleteMeal(mealId).also {
-            if (it.isSuccess) triggerAutoSyncIfEnabled()
+    fun deleteMeal(mealId: String) {
+        _optimisticPatch.update { it.copy(deletedMealIds = it.deletedMealIds + mealId) }
+        viewModelScope.launch {
+            val res = repository.deleteMeal(mealId)
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Meal deleted")
+                    schedulePatchCleanup { p -> p.copy(deletedMealIds = p.deletedMealIds - mealId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(deletedMealIds = p.deletedMealIds - mealId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -359,19 +772,55 @@ class LedgerViewModel(
         quantityNote: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Bajar expense saved") {
-        repository.addBajar(
-            itemTitle = itemTitle,
+    ) {
+        val cleanTitle = itemTitle.trim()
+        val safeBankId = bank?.id?.trim()?.ifEmpty { LedgerConstants.NO_BANK_ID }?.take(128) ?: LedgerConstants.NO_BANK_ID
+        val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+            LedgerConstants.NO_BANK_LABEL
+        } else {
+            bank?.name?.trim()?.ifEmpty { "Account" }?.take(60) ?: LedgerConstants.NO_BANK_LABEL
+        }
+        val cleanQty = quantityNote?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
+        val docId = newOptimisticId()
+        val now = Timestamp.now()
+        val optimisticBajar = BajarLog(
+            id = docId,
+            userId = currentUserId,
+            itemTitle = cleanTitle,
             amount = amount,
-            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
-            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
-            quantityNote = quantityNote,
-            dateEpochDay = dateEpochDay
-        ).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+            bankId = safeBankId,
+            bankName = cleanBankName,
+            quantityNote = cleanQty,
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            createdAt = now,
+            updatedAt = now
+        )
+        _optimisticPatch.update { it.copy(addedBajar = it.addedBajar + optimisticBajar) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.addBajar(
+                itemTitle = itemTitle,
+                amount = amount,
+                bankId = safeBankId,
+                bankName = cleanBankName,
+                quantityNote = quantityNote,
+                dateEpochDay = dateEpochDay,
+                presetId = docId
+            )
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Bajar expense saved")
+                    schedulePatchCleanup { p -> p.copy(addedBajar = p.addedBajar.filterNot { b -> b.id == docId }) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(addedBajar = p.addedBajar.filterNot { b -> b.id == docId }) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -383,26 +832,69 @@ class LedgerViewModel(
         quantityNote: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Bajar updated") {
-        repository.updateBajar(
-            bajarId = bajarId,
-            itemTitle = itemTitle,
+    ) {
+        val existing = currentBundleOrNull()?.bajar?.firstOrNull { it.id == bajarId }
+        val cleanTitle = itemTitle.trim()
+        val safeBankId = bank?.id?.trim()?.ifEmpty { LedgerConstants.NO_BANK_ID }?.take(128) ?: LedgerConstants.NO_BANK_ID
+        val cleanBankName = if (safeBankId == LedgerConstants.NO_BANK_ID) {
+            LedgerConstants.NO_BANK_LABEL
+        } else {
+            bank?.name?.trim()?.ifEmpty { "Account" }?.take(60) ?: LedgerConstants.NO_BANK_LABEL
+        }
+        val cleanQty = (quantityNote ?: "").trim().take(80).takeIf { it.isNotEmpty() }
+        val patched = (existing ?: BajarLog(id = bajarId, userId = currentUserId, createdAt = Timestamp.now())).copy(
+            itemTitle = cleanTitle,
             amount = amount,
-            bankId = bank?.id ?: LedgerConstants.NO_BANK_ID,
-            bankName = bank?.name ?: LedgerConstants.NO_BANK_LABEL,
-            quantityNote = quantityNote,
-            dateEpochDay = dateEpochDay
-        ).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+            bankId = safeBankId,
+            bankName = cleanBankName,
+            quantityNote = cleanQty,
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            updatedAt = Timestamp.now()
+        )
+        _optimisticPatch.update { it.copy(updatedBajar = it.updatedBajar + (bajarId to patched)) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.updateBajar(
+                bajarId = bajarId,
+                itemTitle = itemTitle,
+                amount = amount,
+                bankId = safeBankId,
+                bankName = cleanBankName,
+                quantityNote = quantityNote,
+                dateEpochDay = dateEpochDay
+            )
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Bajar updated")
+                    schedulePatchCleanup { p -> p.copy(updatedBajar = p.updatedBajar - bajarId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(updatedBajar = p.updatedBajar - bajarId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
-    fun deleteBajar(bajarId: String) = launchInstantAction("Bajar deleted") {
-        repository.deleteBajar(bajarId).also {
-            if (it.isSuccess) triggerAutoSyncIfEnabled()
+    fun deleteBajar(bajarId: String) {
+        _optimisticPatch.update { it.copy(deletedBajarIds = it.deletedBajarIds + bajarId) }
+        viewModelScope.launch {
+            val res = repository.deleteBajar(bajarId)
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Bajar deleted")
+                    schedulePatchCleanup { p -> p.copy(deletedBajarIds = p.deletedBajarIds - bajarId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(deletedBajarIds = p.deletedBajarIds - bajarId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -415,22 +907,58 @@ class LedgerViewModel(
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Transfer saved") {
-        require(fromBank != null && toBank != null) { "Select source and destination accounts." }
-        require(fromBank.id != toBank.id) { "Source and destination accounts must be different." }
-        repository.addTransfer(
+    ) {
+        if (fromBank == null || toBank == null) {
+            _messages.tryEmit("Select source and destination accounts.")
+            return
+        }
+        if (fromBank.id == toBank.id) {
+            _messages.tryEmit("Source and destination accounts must be different.")
+            return
+        }
+        val cleanNote = note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }
+        val docId = newOptimisticId()
+        val now = Timestamp.now()
+        val optimisticTransfer = TransferLog(
+            id = docId,
+            userId = currentUserId,
             fromBankId = fromBank.id,
-            fromBankName = fromBank.name,
+            fromBankName = fromBank.name.trim().ifEmpty { "Source" }.take(60),
             toBankId = toBank.id,
-            toBankName = toBank.name,
+            toBankName = toBank.name.trim().ifEmpty { "Destination" }.take(60),
             amount = amount,
-            note = note,
-            dateEpochDay = dateEpochDay
-        ).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+            note = cleanNote,
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            createdAt = now,
+            updatedAt = now
+        )
+        _optimisticPatch.update { it.copy(addedTransfers = it.addedTransfers + optimisticTransfer) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.addTransfer(
+                fromBankId = fromBank.id,
+                fromBankName = fromBank.name,
+                toBankId = toBank.id,
+                toBankName = toBank.name,
+                amount = amount,
+                note = note,
+                dateEpochDay = dateEpochDay,
+                presetId = docId
+            )
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Transfer saved")
+                    schedulePatchCleanup { p -> p.copy(addedTransfers = p.addedTransfers.filterNot { tr -> tr.id == docId }) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(addedTransfers = p.addedTransfers.filterNot { tr -> tr.id == docId }) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -442,29 +970,72 @@ class LedgerViewModel(
         note: String?,
         dateEpochDay: Long,
         onDone: () -> Unit = {},
-    ) = launchInstantAction("Transfer updated") {
-        require(fromBank != null && toBank != null) { "Select source and destination accounts." }
-        require(fromBank.id != toBank.id) { "Source and destination accounts must be different." }
-        repository.updateTransfer(
-            transferId = transferId,
+    ) {
+        if (fromBank == null || toBank == null) {
+            _messages.tryEmit("Select source and destination accounts.")
+            return
+        }
+        if (fromBank.id == toBank.id) {
+            _messages.tryEmit("Source and destination accounts must be different.")
+            return
+        }
+        val existing = currentBundleOrNull()?.transfers?.firstOrNull { it.id == transferId }
+        val cleanNote = (note ?: "").trim().take(240).takeIf { it.isNotEmpty() }
+        val patched = (existing ?: TransferLog(id = transferId, userId = currentUserId, createdAt = Timestamp.now())).copy(
             fromBankId = fromBank.id,
-            fromBankName = fromBank.name,
+            fromBankName = fromBank.name.trim().ifEmpty { "Source" }.take(60),
             toBankId = toBank.id,
-            toBankName = toBank.name,
+            toBankName = toBank.name.trim().ifEmpty { "Destination" }.take(60),
             amount = amount,
-            note = note,
-            dateEpochDay = dateEpochDay
-        ).also {
-            if (it.isSuccess) {
-                triggerAutoSyncIfEnabled()
-                onDone()
-            }
+            note = cleanNote,
+            dateEpochDay = dateEpochDay,
+            yearMonth = DateUtils.epochDayToYearMonth(dateEpochDay),
+            year = DateUtils.epochDayToYear(dateEpochDay),
+            updatedAt = Timestamp.now()
+        )
+        _optimisticPatch.update { it.copy(updatedTransfers = it.updatedTransfers + (transferId to patched)) }
+        onDone()
+
+        viewModelScope.launch {
+            val res = repository.updateTransfer(
+                transferId = transferId,
+                fromBankId = fromBank.id,
+                fromBankName = fromBank.name,
+                toBankId = toBank.id,
+                toBankName = toBank.name,
+                amount = amount,
+                note = note,
+                dateEpochDay = dateEpochDay
+            )
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Transfer updated")
+                    schedulePatchCleanup { p -> p.copy(updatedTransfers = p.updatedTransfers - transferId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(updatedTransfers = p.updatedTransfers - transferId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
-    fun deleteTransfer(transferId: String) = launchInstantAction("Transfer deleted") {
-        repository.deleteTransfer(transferId).also {
-            if (it.isSuccess) triggerAutoSyncIfEnabled()
+    fun deleteTransfer(transferId: String) {
+        _optimisticPatch.update { it.copy(deletedTransferIds = it.deletedTransferIds + transferId) }
+        viewModelScope.launch {
+            val res = repository.deleteTransfer(transferId)
+            res.fold(
+                onSuccess = {
+                    triggerAutoSyncIfEnabled()
+                    _messages.tryEmit("Transfer deleted")
+                    schedulePatchCleanup { p -> p.copy(deletedTransferIds = p.deletedTransferIds - transferId) }
+                },
+                onFailure = { err ->
+                    _optimisticPatch.update { p -> p.copy(deletedTransferIds = p.deletedTransferIds - transferId) }
+                    _messages.tryEmit(err.message ?: "Operation failed")
+                }
+            )
         }
     }
 
@@ -554,18 +1125,9 @@ class LedgerViewModel(
         }
     }
 
-    private fun launchInstantAction(successMsg: String, block: suspend () -> Result<Unit>) {
-        viewModelScope.launch {
-            val res = block()
-            res.fold(
-                onSuccess = { _messages.tryEmit(successMsg) },
-                onFailure = { err -> _messages.tryEmit(err.message ?: "Operation failed") }
-            )
-        }
-    }
-
     private companion object {
         const val TAG = "LedgerVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
+        const val OPTIMISTIC_TTL_MILLIS = 4000L
     }
 }

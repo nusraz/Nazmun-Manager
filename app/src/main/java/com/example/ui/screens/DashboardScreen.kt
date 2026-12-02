@@ -31,12 +31,14 @@ import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -192,12 +194,15 @@ private sealed interface RecentFeedItem {
     ) : RecentFeedItem
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     bundle: LedgerDataBundle,
     selectedYearMonth: String,
     userName: String?,
     hasSheetsConfigured: Boolean,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onAddBank: (String, BankAccountType, Double, String) -> Unit,
@@ -350,6 +355,11 @@ fun DashboardScreen(
     val transferColorFilter = remember(primaryColor) { ColorFilter.tint(primaryColor) }
     val transferBadgeBg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
 
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
@@ -784,6 +794,7 @@ fun DashboardScreen(
                 }
             }
         }
+    }
     }
 
     if (showBankDialog) {

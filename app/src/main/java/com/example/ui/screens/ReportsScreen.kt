@@ -30,12 +30,14 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -188,6 +190,7 @@ private fun computeReportState(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportsScreen(
     bundle: LedgerDataBundle,
@@ -197,6 +200,8 @@ fun ReportsScreen(
     rangeStartEpochDay: Long,
     rangeEndEpochDay: Long,
     userName: String?,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onSelectEpochDay: (Long) -> Unit,
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -336,15 +341,20 @@ fun ReportsScreen(
     val cardMetrics = rememberFastCardMetrics()
 
     Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            flingBehavior = silkyFling,
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(smoothScroll)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
         ) {
+            LazyColumn(
+                state = listState,
+                flingBehavior = silkyFling,
+                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(smoothScroll)
+            ) {
             item(key = "header", contentType = "header") {
                 Column {
                     FastText(strings.reportsTitle, MaterialTheme.typography.headlineMedium, titleColor)
@@ -1080,6 +1090,7 @@ fun ReportsScreen(
                     }
                 }
             }
+        }
         }
 
         previewPdfFile?.let { file ->

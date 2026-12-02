@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -129,10 +131,13 @@ private data class MealBajarMonthlySummary(
     val bajarTabLabel: String,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MealBajarScreen(
     bundle: LedgerDataBundle,
     selectedYearMonth: String,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onQuickAddMeal: () -> Unit,
@@ -227,15 +232,20 @@ fun MealBajarScreen(
     val mealPainter = rememberVectorPainter(Icons.Rounded.Restaurant)
     val bajarPainter = rememberVectorPainter(Icons.Rounded.ShoppingBasket)
 
-    LazyColumn(
-        state = listState,
-        flingBehavior = silkyFling,
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(smoothScroll)
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
     ) {
+        LazyColumn(
+            state = listState,
+            flingBehavior = silkyFling,
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(smoothScroll)
+        ) {
         item(key = "header", contentType = "header") {
             val pillAccent = if (subTab == 0) mealTint else bajarTint
             val pillBg = if (subTab == 0) mealBadgeBg else bajarBadgeBg
@@ -517,6 +527,7 @@ fun MealBajarScreen(
                     }
                 }
             }
+        }
         }
     }
 

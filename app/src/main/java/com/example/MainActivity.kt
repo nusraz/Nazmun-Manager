@@ -464,6 +464,7 @@ private fun HisabKhataMain(
     val rangeStartEpochDay by viewModel.rangeStartEpochDay.collectAsStateWithLifecycle()
     val rangeEndEpochDay by viewModel.rangeEndEpochDay.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val sheetsConfig by viewModel.sheetsConfig.collectAsStateWithLifecycle()
     val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
     val onAddCustomCategory = remember(viewModel) {
@@ -705,6 +706,7 @@ private fun HisabKhataMain(
                                 val onSelectRangeStart = remember(viewModel) { { d: Long -> viewModel.setRangeStartEpochDay(d) } }
                                 val onSelectRangeEnd = remember(viewModel) { { d: Long -> viewModel.setRangeEndEpochDay(d) } }
                                 val onApplyPresetRange = remember(viewModel) { { start: Long, end: Long -> viewModel.setDateRange(start, end) } }
+                                val onRefreshLedger = remember(viewModel) { { viewModel.refreshLedger() } }
                                 val onShowMessage = remember(scope, snackbarHostState) {
                                     { msg: String ->
                                         scope.launch {
@@ -724,11 +726,14 @@ private fun HisabKhataMain(
                                             val latchedBundle = rememberLatchedValue(isActive, bundle)
                                             val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
                                             val latchedSheets = rememberLatchedValue(isActive, sheetsConfig.webAppUrl.isNotBlank())
+                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
                                             DashboardScreen(
                                                 bundle = latchedBundle,
                                                 selectedYearMonth = latchedMonth,
                                                 userName = userName,
                                                 hasSheetsConfigured = latchedSheets,
+                                                isRefreshing = latchedRefreshing,
+                                                onRefresh = onRefreshLedger,
                                                 onPrevMonth = onPrevMonth,
                                                 onNextMonth = onNextMonth,
                                                 onAddBank = onAddBank,
@@ -743,12 +748,15 @@ private fun HisabKhataMain(
                                         "entry" -> {
                                             val latchedBundle = rememberLatchedValue(isActive, bundle)
                                             val latchedBusy = rememberLatchedValue(isActive, isBusy)
+                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
                                             val latchedInitialTab = rememberLatchedValue(isActive, pendingEntryTab)
                                             val latchedNonce = rememberLatchedValue(isActive, entryTabNonce)
                                             val latchedCategories = rememberLatchedValue(isActive, customCategories)
                                             EntryScreen(
                                                 bundle = latchedBundle,
                                                 isBusy = latchedBusy,
+                                                isRefreshing = latchedRefreshing,
+                                                onRefresh = onRefreshLedger,
                                                 initialTab = latchedInitialTab,
                                                 entryTabNonce = latchedNonce,
                                                 customCategories = latchedCategories,
@@ -764,9 +772,12 @@ private fun HisabKhataMain(
                                         "meals" -> {
                                             val latchedBundle = rememberLatchedValue(isActive, bundle)
                                             val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
+                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
                                             MealBajarScreen(
                                                 bundle = latchedBundle,
                                                 selectedYearMonth = latchedMonth,
+                                                isRefreshing = latchedRefreshing,
+                                                onRefresh = onRefreshLedger,
                                                 onPrevMonth = onPrevMonth,
                                                 onNextMonth = onNextMonth,
                                                 onQuickAddMeal = onQuickAddMeal,
@@ -776,9 +787,12 @@ private fun HisabKhataMain(
 
                                         "modify" -> {
                                             val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
                                             val latchedCategories = rememberLatchedValue(isActive, customCategories)
                                             ModifyScreen(
                                                 bundle = latchedBundle,
+                                                isRefreshing = latchedRefreshing,
+                                                onRefresh = onRefreshLedger,
                                                 customCategories = latchedCategories,
                                                 onAddCustomCategory = onAddCustomCategory,
                                                 onAddBank = onAddBank,
@@ -797,6 +811,7 @@ private fun HisabKhataMain(
 
                                         "reports" -> {
                                             val latchedBundle = rememberLatchedValue(isActive, bundle)
+                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
                                             val latchedEpochDay = rememberLatchedValue(isActive, selectedEpochDay)
                                             val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
                                             val latchedYear = rememberLatchedValue(isActive, selectedYear)
@@ -810,6 +825,8 @@ private fun HisabKhataMain(
                                                 rangeStartEpochDay = latchedStart,
                                                 rangeEndEpochDay = latchedEnd,
                                                 userName = userName,
+                                                isRefreshing = latchedRefreshing,
+                                                onRefresh = onRefreshLedger,
                                                 onSelectEpochDay = onSelectEpochDay,
                                                 onPrevMonth = onPrevMonth,
                                                 onNextMonth = onNextMonth,

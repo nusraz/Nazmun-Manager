@@ -657,6 +657,22 @@ object StatementBuilder {
             row.particulars.contains("loan", ignoreCase = true)
     }
 
+    fun pdfChronologicalLedgerRows(statement: FinancialStatementData): List<StatementLedgerRow> =
+        statement.ledgerRows.asReversed()
+
+    fun pdfChronologicalLoanRows(statement: FinancialStatementData): List<StatementLedgerRow> =
+        statement.loanRows.asReversed()
+
+    fun pdfChronologicalMeals(statement: FinancialStatementData): List<MealLog> =
+        statement.meals.sortedWith(
+            compareBy<MealLog> { it.dateEpochDay }
+                .thenBy { it.createdAt.epochMillisFast }
+                .thenBy { it.id }
+        )
+
+    fun pdfChronologicalTransferRows(statement: FinancialStatementData): List<StatementTransferRow> =
+        statement.transferRows.asReversed()
+
     fun formatPdfAmount(amount: Double, showSign: Boolean = false): String {
         val formatted = DateUtils.formatGroupedNumber(amount, 2)
         val code = DateUtils.pdfCurrencyCode

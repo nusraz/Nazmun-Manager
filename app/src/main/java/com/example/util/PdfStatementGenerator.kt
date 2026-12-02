@@ -643,7 +643,7 @@ object PdfStatementGenerator {
                 return
             }
 
-            statement.ledgerRows.forEachIndexed { idx, row ->
+            StatementBuilder.pdfChronologicalLedgerRows(statement).forEachIndexed { idx, row ->
                 val tagLabel = "[${row.kind.label}] "
                 val tagWidth = tagPaint.measureText(tagLabel)
                 val firstLinePart = fitTextRaw(row.particulars, bodyBoldPaint, cols[1] - tagWidth - 8f)
@@ -856,7 +856,7 @@ object PdfStatementGenerator {
                 return
             }
 
-            statement.meals.forEachIndexed { idx, m ->
+            StatementBuilder.pdfChronologicalMeals(statement).forEachIndexed { idx, m ->
                 val noteStr = m.note?.trim().orEmpty().ifBlank { "-" }
                 val noteLines = wrapText(noteStr, bodyPaint, cols[5] - 8f, maxLines = 3)
                 val rowH = 19f + (noteLines.size - 1).coerceAtLeast(0) * 11f
@@ -937,7 +937,7 @@ object PdfStatementGenerator {
             ensureSpace(38f)
             drawHeader()
 
-            statement.loanRows.forEachIndexed { idx, row ->
+            StatementBuilder.pdfChronologicalLoanRows(statement).forEachIndexed { idx, row ->
                 val tagLabel = "[${row.kind.label}] "
                 val tagWidth = tagPaint.measureText(tagLabel)
                 val firstLinePart = fitTextRaw(row.particulars, bodyBoldPaint, cols[1] - tagWidth - 8f)
@@ -1080,7 +1080,7 @@ object PdfStatementGenerator {
                 return
             }
 
-            statement.transferRows.forEachIndexed { idx, row ->
+            StatementBuilder.pdfChronologicalTransferRows(statement).forEachIndexed { idx, row ->
                 val noteStr = row.note?.trim().orEmpty().ifBlank { "-" }
                 val noteLines = wrapText(noteStr, mutedPaint, cols[3] - 8f, maxLines = 2)
                 val rowH = 19f + (noteLines.size - 1).coerceAtLeast(0) * 10.5f

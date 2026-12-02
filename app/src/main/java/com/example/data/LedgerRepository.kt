@@ -19,9 +19,13 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -177,6 +181,29 @@ class LedgerRepository(
         }
     }
 
+    suspend fun syncFromServer(userId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("User must be signed in."))
+        if (uid != userId) {
+            return Result.failure(IllegalStateException("Signed-in user mismatch."))
+        }
+        return try {
+            coroutineScope {
+                val base = userDoc(uid)
+                listOf("banks", "transactions", "meals", "bajar", "transfers").map { sub ->
+                    async(Dispatchers.IO) {
+                        base.collection(sub).get(Source.SERVER).await()
+                    }
+                }.awaitAll()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // --- Banks ---
 
     suspend fun addBank(
@@ -184,6 +211,7 @@ class LedgerRepository(
         accountType: BankAccountType,
         openingBalance: Double,
         accentColorKey: String,
+        presetId: String? = null,
     ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/banks"
         return try {
@@ -192,7 +220,9 @@ class LedgerRepository(
             require(cleanName.isNotEmpty() && cleanName.length <= 60) { "Bank name must be 1–60 characters." }
             require(openingBalance >= 0.0 && openingBalance <= 1_000_000_000.0) { "Opening balance must be 0 or positive." }
             val safeColor = if (accentColorKey in ALLOWED_COLORS) accentColorKey else "EMERALD"
-            val docRef = userDoc(uid).collection("banks").document()
+            val banksCol = userDoc(uid).collection("banks")
+            val validPreset = presetId?.let(::sanitizeDocId)
+            val docRef = if (validPreset != null) banksCol.document(validPreset) else banksCol.document()
             docPath = docRef.path
             val payload = mapOf(
                 "userId" to uid,
@@ -279,7 +309,8 @@ class LedgerRepository(
         bankName: String,
         note: String?,
         dateEpochDay: Long,
-    ): Result<Unit> {
+        presetId: String? = null,
+    ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transactions"
         return try {
             val uid = requireUserId()
@@ -295,7 +326,9 @@ class LedgerRepository(
             val yr = DateUtils.epochDayToYear(dateEpochDay)
             val cleanNote = note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }
 
-            val docRef = userDoc(uid).collection("transactions").document()
+            val txCol = userDoc(uid).collection("transactions")
+            val validPreset = presetId?.let(::sanitizeDocId)
+            val docRef = if (validPreset != null) txCol.document(validPreset) else txCol.document()
             docPath = docRef.path
             val payload = mutableMapOf<String, Any>(
                 "userId" to uid,
@@ -312,7 +345,7 @@ class LedgerRepository(
             )
             if (cleanNote != null) payload["note"] = cleanNote
             fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
-            Result.success(Unit)
+            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -401,7 +434,8 @@ class LedgerRepository(
         lunchCount: Double,
         dinnerCount: Double,
         note: String?,
-    ): Result<Unit> {
+        presetId: String? = null,
+    ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/meals"
         return try {
             val uid = requireUserId()
@@ -414,7 +448,9 @@ class LedgerRepository(
             val yr = DateUtils.epochDayToYear(dateEpochDay)
             val cleanNote = note?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
 
-            val docRef = userDoc(uid).collection("meals").document()
+            val mealCol = userDoc(uid).collection("meals")
+            val validPreset = presetId?.let(::sanitizeDocId)
+            val docRef = if (validPreset != null) mealCol.document(validPreset) else mealCol.document()
             docPath = docRef.path
             val payload = mutableMapOf<String, Any>(
                 "userId" to uid,
@@ -430,7 +466,7 @@ class LedgerRepository(
             )
             if (cleanNote != null) payload["note"] = cleanNote
             fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
-            Result.success(Unit)
+            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -514,7 +550,8 @@ class LedgerRepository(
         bankName: String,
         quantityNote: String?,
         dateEpochDay: Long,
-    ): Result<Unit> {
+        presetId: String? = null,
+    ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/bajar"
         return try {
             val uid = requireUserId()
@@ -531,7 +568,9 @@ class LedgerRepository(
             val ym = DateUtils.epochDayToYearMonth(dateEpochDay)
             val yr = DateUtils.epochDayToYear(dateEpochDay)
 
-            val docRef = userDoc(uid).collection("bajar").document()
+            val bajarCol = userDoc(uid).collection("bajar")
+            val validPreset = presetId?.let(::sanitizeDocId)
+            val docRef = if (validPreset != null) bajarCol.document(validPreset) else bajarCol.document()
             docPath = docRef.path
             val payload = mutableMapOf<String, Any>(
                 "userId" to uid,
@@ -547,7 +586,7 @@ class LedgerRepository(
             )
             if (cleanQty != null) payload["quantityNote"] = cleanQty
             fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
-            Result.success(Unit)
+            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -651,7 +690,8 @@ class LedgerRepository(
         amount: Double,
         note: String?,
         dateEpochDay: Long,
-    ): Result<Unit> {
+        presetId: String? = null,
+    ): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/transfers"
         return try {
             val uid = requireUserId()
@@ -663,7 +703,9 @@ class LedgerRepository(
             val yr = DateUtils.epochDayToYear(dateEpochDay)
             val cleanNote = note?.trim()?.take(240)?.takeIf { it.isNotEmpty() }
 
-            val docRef = userDoc(uid).collection("transfers").document()
+            val trCol = userDoc(uid).collection("transfers")
+            val validPreset = presetId?.let(::sanitizeDocId)
+            val docRef = if (validPreset != null) trCol.document(validPreset) else trCol.document()
             docPath = docRef.path
             val payload = mutableMapOf<String, Any>(
                 "userId" to uid,
@@ -680,7 +722,7 @@ class LedgerRepository(
             )
             if (cleanNote != null) payload["note"] = cleanNote
             fireWrite(docRef.set(payload), OperationType.CREATE, docPath)
-            Result.success(Unit)
+            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

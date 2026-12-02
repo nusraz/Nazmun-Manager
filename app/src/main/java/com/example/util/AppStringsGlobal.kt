@@ -172,6 +172,10 @@ val SpanishStrings = AppStrings(
     checkForUpdatesLabel = "Buscar Actualizaciones",
     appUpToDateMsg = "Tienes la última versión",
     releaseNotesLabel = "Novedades",
+    recentEntriesTitle = "Últimos 4 Registros",
+    multiCategoryHint = "Toca para elegir una o más categorías",
+    selectedCountSuffix = "seleccionadas",
+    syncedUpToDate = "Sincronizado y actualizado",
 )
 
 val FrenchStrings = AppStrings(
@@ -346,6 +350,10 @@ val FrenchStrings = AppStrings(
     checkForUpdatesLabel = "Vérifier les mises à jour",
     appUpToDateMsg = "Vous utilisez la dernière version",
     releaseNotesLabel = "Nouveautés",
+    recentEntriesTitle = "4 Dernières Saisies",
+    multiCategoryHint = "Appuyez pour choisir plusieurs catégories",
+    selectedCountSuffix = "sélectionné(s)",
+    syncedUpToDate = "Synchronisé et à jour",
 )
 
 val PortugueseStrings = SpanishStrings.copy(
@@ -583,6 +591,10 @@ val IndonesianStrings = AppStrings(
     checkForUpdatesLabel = "Periksa Pembaruan",
     appUpToDateMsg = "Anda menggunakan versi terbaru",
     releaseNotesLabel = "Yang Baru",
+    recentEntriesTitle = "4 Catatan Terbaru",
+    multiCategoryHint = "Ketuk untuk memilih 1 atau lebih kategori",
+    selectedCountSuffix = "dipilih",
+    syncedUpToDate = "Data tersinkronisasi",
 )
 
 val TurkishStrings = AppStrings(
@@ -836,6 +848,10 @@ val JapaneseStrings = AppStrings(
     checkForUpdatesLabel = "アップデートを確認",
     appUpToDateMsg = "最新バージョンです",
     releaseNotesLabel = "新機能",
+    recentEntriesTitle = "最新4件の履歴",
+    multiCategoryHint = "複数カテゴリーを選択可能",
+    selectedCountSuffix = "件選択",
+    syncedUpToDate = "最新の状態に同期しました",
 )
 
 fun appStringsFor(language: AppLanguage): AppStrings = when (language) {
