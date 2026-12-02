@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -330,6 +331,12 @@ fun AutoFitAmountText(
 ) {
     val textMeasurer = LocalAppTextMeasurer.current ?: rememberTextMeasurer()
     val cache = remember { AutoFitLayoutCache() }
+    val latestText = rememberUpdatedState(text)
+    val latestStyle = rememberUpdatedState(style)
+    val latestMinFontSize = rememberUpdatedState(minFontSize)
+    val latestTextAlign = rememberUpdatedState(textAlign)
+    val latestColor = rememberUpdatedState(color)
+
     val measurePolicy = remember(textMeasurer, text, style, minFontSize, textAlign, cache) {
         MeasurePolicy { _, constraints ->
             val maxWidthPx = constraints.maxWidth
@@ -412,8 +419,29 @@ fun AutoFitAmountText(
         modifier = modifier
             .semantics { this.text = AnnotatedString(text) }
             .drawBehind {
-                val res = cache.result ?: return@drawBehind
-                val dx = when (textAlign) {
+                // Subscribe Draw phase to snapshot state so fixed-width balance counters
+                // always redraw immediately even when pixel width/height does not change.
+                val curText = latestText.value
+                val curStyle = latestStyle.value
+                val curMinFont = latestMinFontSize.value
+                val curAlign = latestTextAlign.value
+                val curColor = latestColor.value
+
+                val res = cache.result?.takeIf {
+                    cache.text == curText &&
+                        cache.style == curStyle &&
+                        cache.minFontSize == curMinFont &&
+                        cache.textAlign == curAlign &&
+                        cache.layoutDirection == layoutDirection
+                } ?: textMeasurer.measure(
+                    text = curText,
+                    style = curStyle.copy(textAlign = curAlign),
+                    maxLines = 1,
+                    softWrap = false,
+                    layoutDirection = layoutDirection
+                )
+
+                val dx = when (curAlign) {
                     TextAlign.End, TextAlign.Right -> (size.width - res.size.width).coerceAtLeast(0f)
                     TextAlign.Center -> ((size.width - res.size.width) * 0.5f).coerceAtLeast(0f)
                     else -> 0f
@@ -421,10 +449,10 @@ fun AutoFitAmountText(
                 val dy = ((size.height - res.size.height) * 0.5f).coerceAtLeast(0f)
                 if (res.size.width > size.width || res.size.height > size.height) {
                     clipRect {
-                        drawText(textLayoutResult = res, color = color, topLeft = Offset(dx, dy))
+                        drawText(textLayoutResult = res, color = curColor, topLeft = Offset(dx, dy))
                     }
                 } else {
-                    drawText(textLayoutResult = res, color = color, topLeft = Offset(dx, dy))
+                    drawText(textLayoutResult = res, color = curColor, topLeft = Offset(dx, dy))
                 }
             }
     )

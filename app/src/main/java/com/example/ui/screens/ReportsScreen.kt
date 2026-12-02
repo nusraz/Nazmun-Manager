@@ -307,9 +307,12 @@ fun ReportsScreen(
             isGeneratingPdf = true
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    val cached = previewPdfFile
+                    val cached = cachedPdfForStatement
+                        ?.takeIf { it.first == statement && it.second.exists() }
+                        ?.second
+                        ?: previewPdfFile?.takeIf { cachedPdfForStatement?.first == statement && it.exists() }
                     context.contentResolver.openOutputStream(uri)?.use { stream ->
-                        if (cached != null && cached.exists()) {
+                        if (cached != null) {
                             cached.inputStream().use { input -> input.copyTo(stream) }
                         } else {
                             PdfStatementGenerator.writePdfToStream(statement, stream)

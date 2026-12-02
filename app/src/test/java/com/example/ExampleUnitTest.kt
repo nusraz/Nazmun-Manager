@@ -1050,6 +1050,8 @@ class ExampleUnitTest {
         assertTrue(matchesModifySearch(searchText, "1500"))
         assertTrue(matchesModifySearch(searchText, "1,500"))
         assertTrue(matchesModifySearch(searchText, "৳1,500"))
+        assertTrue(matchesModifySearch(searchText, "১৫০০"))
+        assertTrue(matchesModifySearch(searchText, "৳১,৫০০"))
         assertTrue(matchesModifySearch(searchText, "2.5"))
         assertTrue(matchesModifySearch(searchText, "eastern"))
         assertFalse(matchesModifySearch(searchText, "9999"))
@@ -1063,17 +1065,17 @@ class ExampleUnitTest {
         val day25 = DateUtils.calendarToEpochDay(2026, 10, 25)
 
         val txs = listOf(
-            FinanceTransaction("t_late", TransactionType.EXPENSE.name, 400.0, "Loan", bank.id, bank.name, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
-            FinanceTransaction("t_early", TransactionType.INCOME.name, 1000.0, "Salary", bank.id, bank.name, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L),
-            FinanceTransaction("t_mid", TransactionType.EXPENSE.name, 200.0, "Food, Loan", bank.id, bank.name, dateEpochDay = day10, yearMonth = "2026-11", year = 2026L)
+            FinanceTransaction(id = "t_late", type = TransactionType.EXPENSE.name, amount = 400.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "t_early", type = TransactionType.INCOME.name, amount = 1000.0, category = "Salary", bankId = bank.id, bankName = bank.name, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "t_mid", type = TransactionType.EXPENSE.name, amount = 200.0, category = "Food, Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = day10, yearMonth = "2026-11", year = 2026L)
         )
         val meals = listOf(
-            MealLog("m_late", breakfastCount = 1.0, lunchCount = 1.0, dinnerCount = 0.0, totalMeals = 2.0, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
-            MealLog("m_early", breakfastCount = 1.0, lunchCount = 0.0, dinnerCount = 0.0, totalMeals = 1.0, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L)
+            MealLog(id = "m_late", breakfastCount = 1.0, lunchCount = 1.0, dinnerCount = 0.0, totalMeals = 2.0, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
+            MealLog(id = "m_early", breakfastCount = 1.0, lunchCount = 0.0, dinnerCount = 0.0, totalMeals = 1.0, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L)
         )
         val transfers = listOf(
-            TransferLog("tr_late", bank.id, bank.name, "b2", "Bkash", amount = 250.0, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
-            TransferLog("tr_early", bank.id, bank.name, "b2", "Bkash", amount = 100.0, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L)
+            TransferLog(id = "tr_late", fromBankId = bank.id, fromBankName = bank.name, toBankId = "b2", toBankName = "Bkash", amount = 250.0, dateEpochDay = day25, yearMonth = "2026-11", year = 2026L),
+            TransferLog(id = "tr_early", fromBankId = bank.id, fromBankName = bank.name, toBankId = "b2", toBankName = "Bkash", amount = 100.0, dateEpochDay = day1, yearMonth = "2026-11", year = 2026L)
         )
 
         val bundle = LedgerDataBundle(banks = listOf(bank), transactions = txs, meals = meals, transfers = transfers)
@@ -1089,13 +1091,13 @@ class ExampleUnitTest {
         )
 
         val pdfRows = StatementBuilder.pdfChronologicalLedgerRows(statement)
-        assertEquals(listOf("t_early", "t_mid", "t_late"), pdfRows.map { it.id })
+        assertEquals(listOf("tx_t_early", "tx_t_mid", "tx_t_late"), pdfRows.map { it.id })
         assertEquals(1000.0, pdfRows[0].runningNet, 0.01)
         assertEquals(800.0, pdfRows[1].runningNet, 0.01)
         assertEquals(400.0, pdfRows[2].runningNet, 0.01)
 
         val pdfLoans = StatementBuilder.pdfChronologicalLoanRows(statement)
-        assertEquals(listOf("t_mid", "t_late"), pdfLoans.map { it.id })
+        assertEquals(listOf("tx_t_mid", "tx_t_late"), pdfLoans.map { it.id })
 
         val pdfMeals = StatementBuilder.pdfChronologicalMeals(statement)
         assertEquals(listOf("m_early", "m_late"), pdfMeals.map { it.id })

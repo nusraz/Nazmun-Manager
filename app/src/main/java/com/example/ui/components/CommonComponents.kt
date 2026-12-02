@@ -68,6 +68,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -325,58 +326,60 @@ fun BankSelectorStrip(
                     .horizontalScroll(bankStripScroll, flingBehavior = silkyFling)
             ) {
                 bankSummaries.forEach { summary ->
-                    val isSelected = summary.bank.id == selectedBankId
-                    val (accentStart, _) = bankAccentColors(summary.bank.accentColorKey)
-                    Surface(
-                        color = if (isSelected) accentStart else MaterialTheme.colorScheme.surface,
-                        contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) accentStart else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .width(156.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectBank(summary.bank) }
-                            .testTag("select_bank_${summary.bank.id}")
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(
-                                    imageVector = bankTypeIcon(summary.bank.accountType),
-                                    contentDescription = summary.bank.accountType,
-                                    tint = if (isSelected) Color.White else accentStart,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                if (isSelected) {
+                    key(summary.bank.id) {
+                        val isSelected = summary.bank.id == selectedBankId
+                        val (accentStart, _) = bankAccentColors(summary.bank.accentColorKey)
+                        Surface(
+                            color = if (isSelected) accentStart else MaterialTheme.colorScheme.surface,
+                            contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) accentStart else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .width(156.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSelectBank(summary.bank) }
+                                .testTag("select_bank_${summary.bank.id}")
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                        imageVector = bankTypeIcon(summary.bank.accountType),
+                                        contentDescription = summary.bank.accountType,
+                                        tint = if (isSelected) Color.White else accentStart,
+                                        modifier = Modifier.size(18.dp)
                                     )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = summary.bank.name,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                AutoFitAmountText(
+                                    text = DateUtils.formatMoney(summary.currentBalance),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (isSelected) Color.White.copy(alpha = 0.95f) else accentStart,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = summary.bank.name,
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            AutoFitAmountText(
-                                text = DateUtils.formatMoney(summary.currentBalance),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontFamily = JetBrainsMono,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (isSelected) Color.White.copy(alpha = 0.95f) else accentStart,
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
                     }
                 }

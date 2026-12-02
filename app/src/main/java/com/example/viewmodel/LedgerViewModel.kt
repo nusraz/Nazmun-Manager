@@ -296,24 +296,12 @@ class LedgerViewModel(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private val _optimisticPatch = MutableStateFlow(OptimisticLedgerPatch())
+    private val _remoteBundle = MutableStateFlow<LedgerDataBundle?>(null)
+    private val _ledgerState = MutableStateFlow<UiState<LedgerDataBundle>>(UiState.Loading)
+    val ledgerState: StateFlow<UiState<LedgerDataBundle>> = _ledgerState.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
-
-    init {
-        viewModelScope.launch {
-            repository.asyncSyncErrors.collect { errMsg ->
-                _messages.tryEmit(errMsg)
-            }
-        }
-    }
-
-    val sheetsConfig: StateFlow<SheetsSyncConfig> = sheetsRepo.configFlow
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = SheetsSyncConfig()
-        )
 
     private val firestoreBundleFlow: Flow<LedgerDataBundle> = combine(
         repository.observeBanks(currentUserId),
@@ -334,25 +322,37 @@ class LedgerViewModel(
         )
     }.flowOn(Dispatchers.Default)
 
-    val ledgerState: StateFlow<UiState<LedgerDataBundle>> = combine(
-        firestoreBundleFlow,
-        _optimisticPatch
-    ) { remoteBundle, patch ->
-        UiState.Success(applyOptimisticLedgerPatch(remoteBundle, patch)) as UiState<LedgerDataBundle>
-    }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing ledger streams", rootError)
-            emit(UiState.Error(rootError.message ?: "Failed to load ledger data"))
+    init {
+        viewModelScope.launch {
+            repository.asyncSyncErrors.collect { errMsg ->
+                _messages.tryEmit(errMsg)
+            }
         }
+        viewModelScope.launch {
+            firestoreBundleFlow
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing ledger streams", rootError)
+                    _ledgerState.value = UiState.Error(rootError.message ?: "Failed to load ledger data")
+                }
+                .collect { remoteBundle ->
+                    _remoteBundle.value = remoteBundle
+                    _ledgerState.value = UiState.Success(
+                        applyOptimisticLedgerPatch(remoteBundle, _optimisticPatch.value)
+                    )
+                }
+        }
+    }
+
+    val sheetsConfig: StateFlow<SheetsSyncConfig> = sheetsRepo.configFlow
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = UiState.Loading
+            initialValue = SheetsSyncConfig()
         )
 
     fun refreshLedger() {
@@ -364,13 +364,22 @@ class LedgerViewModel(
             _isRefreshing.value = false
             res.fold(
                 onSuccess = {
-                    _optimisticPatch.value = OptimisticLedgerPatch()
+                    updateOptimistic { OptimisticLedgerPatch() }
                     _messages.tryEmit("Synced & up to date")
                 },
                 onFailure = {
                     _messages.tryEmit("Showing latest saved data")
                 }
             )
+        }
+    }
+
+    private inline fun updateOptimistic(transform: (OptimisticLedgerPatch) -> OptimisticLedgerPatch) {
+        val nextPatch = transform(_optimisticPatch.value)
+        _optimisticPatch.value = nextPatch
+        val remote = _remoteBundle.value
+        if (remote != null) {
+            _ledgerState.value = UiState.Success(applyOptimisticLedgerPatch(remote, nextPatch))
         }
     }
 
@@ -418,7 +427,7 @@ class LedgerViewModel(
     private fun schedulePatchCleanup(cleanupBlock: (OptimisticLedgerPatch) -> OptimisticLedgerPatch) {
         viewModelScope.launch {
             delay(OPTIMISTIC_TTL_MILLIS)
-            _optimisticPatch.update(cleanupBlock)
+            updateOptimistic(cleanupBlock)
         }
     }
 
@@ -445,7 +454,7 @@ class LedgerViewModel(
             createdAt = now,
             updatedAt = now
         )
-        _optimisticPatch.update { it.copy(addedBanks = it.addedBanks + optimisticBank) }
+        updateOptimistic { it.copy(addedBanks = it.addedBanks + optimisticBank) }
         onDone()
 
         viewModelScope.launch {
@@ -456,7 +465,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(addedBanks = p.addedBanks.filterNot { b -> b.id == docId }) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(addedBanks = p.addedBanks.filterNot { b -> b.id == docId }) }
+                    updateOptimistic { p -> p.copy(addedBanks = p.addedBanks.filterNot { b -> b.id == docId }) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -481,7 +490,7 @@ class LedgerViewModel(
             accentColorKey = safeColor,
             updatedAt = Timestamp.now()
         )
-        _optimisticPatch.update { it.copy(updatedBanks = it.updatedBanks + (bankId to patched)) }
+        updateOptimistic { it.copy(updatedBanks = it.updatedBanks + (bankId to patched)) }
         onDone()
 
         viewModelScope.launch {
@@ -492,7 +501,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(updatedBanks = p.updatedBanks - bankId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(updatedBanks = p.updatedBanks - bankId) }
+                    updateOptimistic { p -> p.copy(updatedBanks = p.updatedBanks - bankId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -500,7 +509,7 @@ class LedgerViewModel(
     }
 
     fun deleteBank(bankId: String) {
-        _optimisticPatch.update { it.copy(deletedBankIds = it.deletedBankIds + bankId) }
+        updateOptimistic { it.copy(deletedBankIds = it.deletedBankIds + bankId) }
         viewModelScope.launch {
             val res = repository.deleteBank(bankId)
             res.fold(
@@ -509,7 +518,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(deletedBankIds = p.deletedBankIds - bankId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(deletedBankIds = p.deletedBankIds - bankId) }
+                    updateOptimistic { p -> p.copy(deletedBankIds = p.deletedBankIds - bankId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -552,7 +561,7 @@ class LedgerViewModel(
             createdAt = now,
             updatedAt = now
         )
-        _optimisticPatch.update { it.copy(addedTxs = it.addedTxs + optimisticTx) }
+        updateOptimistic { it.copy(addedTxs = it.addedTxs + optimisticTx) }
         onDone()
 
         viewModelScope.launch {
@@ -573,7 +582,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(addedTxs = p.addedTxs.filterNot { tx -> tx.id == docId }) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(addedTxs = p.addedTxs.filterNot { tx -> tx.id == docId }) }
+                    updateOptimistic { p -> p.copy(addedTxs = p.addedTxs.filterNot { tx -> tx.id == docId }) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -611,7 +620,7 @@ class LedgerViewModel(
             year = DateUtils.epochDayToYear(dateEpochDay),
             updatedAt = Timestamp.now()
         )
-        _optimisticPatch.update { it.copy(updatedTxs = it.updatedTxs + (transactionId to patched)) }
+        updateOptimistic { it.copy(updatedTxs = it.updatedTxs + (transactionId to patched)) }
         onDone()
 
         viewModelScope.launch {
@@ -632,7 +641,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(updatedTxs = p.updatedTxs - transactionId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(updatedTxs = p.updatedTxs - transactionId) }
+                    updateOptimistic { p -> p.copy(updatedTxs = p.updatedTxs - transactionId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -640,7 +649,7 @@ class LedgerViewModel(
     }
 
     fun deleteTransaction(transactionId: String) {
-        _optimisticPatch.update { it.copy(deletedTxIds = it.deletedTxIds + transactionId) }
+        updateOptimistic { it.copy(deletedTxIds = it.deletedTxIds + transactionId) }
         viewModelScope.launch {
             val res = repository.deleteTransaction(transactionId)
             res.fold(
@@ -650,7 +659,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(deletedTxIds = p.deletedTxIds - transactionId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(deletedTxIds = p.deletedTxIds - transactionId) }
+                    updateOptimistic { p -> p.copy(deletedTxIds = p.deletedTxIds - transactionId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -685,7 +694,7 @@ class LedgerViewModel(
             createdAt = now,
             updatedAt = now
         )
-        _optimisticPatch.update { it.copy(addedMeals = it.addedMeals + optimisticMeal) }
+        updateOptimistic { it.copy(addedMeals = it.addedMeals + optimisticMeal) }
         onDone()
 
         viewModelScope.launch {
@@ -697,7 +706,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(addedMeals = p.addedMeals.filterNot { m -> m.id == docId }) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(addedMeals = p.addedMeals.filterNot { m -> m.id == docId }) }
+                    updateOptimistic { p -> p.copy(addedMeals = p.addedMeals.filterNot { m -> m.id == docId }) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -726,7 +735,7 @@ class LedgerViewModel(
             note = cleanNote,
             updatedAt = Timestamp.now()
         )
-        _optimisticPatch.update { it.copy(updatedMeals = it.updatedMeals + (mealId to patched)) }
+        updateOptimistic { it.copy(updatedMeals = it.updatedMeals + (mealId to patched)) }
         onDone()
 
         viewModelScope.launch {
@@ -738,7 +747,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(updatedMeals = p.updatedMeals - mealId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(updatedMeals = p.updatedMeals - mealId) }
+                    updateOptimistic { p -> p.copy(updatedMeals = p.updatedMeals - mealId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -746,7 +755,7 @@ class LedgerViewModel(
     }
 
     fun deleteMeal(mealId: String) {
-        _optimisticPatch.update { it.copy(deletedMealIds = it.deletedMealIds + mealId) }
+        updateOptimistic { it.copy(deletedMealIds = it.deletedMealIds + mealId) }
         viewModelScope.launch {
             val res = repository.deleteMeal(mealId)
             res.fold(
@@ -756,7 +765,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(deletedMealIds = p.deletedMealIds - mealId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(deletedMealIds = p.deletedMealIds - mealId) }
+                    updateOptimistic { p -> p.copy(deletedMealIds = p.deletedMealIds - mealId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -797,7 +806,7 @@ class LedgerViewModel(
             createdAt = now,
             updatedAt = now
         )
-        _optimisticPatch.update { it.copy(addedBajar = it.addedBajar + optimisticBajar) }
+        updateOptimistic { it.copy(addedBajar = it.addedBajar + optimisticBajar) }
         onDone()
 
         viewModelScope.launch {
@@ -817,7 +826,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(addedBajar = p.addedBajar.filterNot { b -> b.id == docId }) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(addedBajar = p.addedBajar.filterNot { b -> b.id == docId }) }
+                    updateOptimistic { p -> p.copy(addedBajar = p.addedBajar.filterNot { b -> b.id == docId }) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -853,7 +862,7 @@ class LedgerViewModel(
             year = DateUtils.epochDayToYear(dateEpochDay),
             updatedAt = Timestamp.now()
         )
-        _optimisticPatch.update { it.copy(updatedBajar = it.updatedBajar + (bajarId to patched)) }
+        updateOptimistic { it.copy(updatedBajar = it.updatedBajar + (bajarId to patched)) }
         onDone()
 
         viewModelScope.launch {
@@ -873,7 +882,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(updatedBajar = p.updatedBajar - bajarId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(updatedBajar = p.updatedBajar - bajarId) }
+                    updateOptimistic { p -> p.copy(updatedBajar = p.updatedBajar - bajarId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -881,7 +890,7 @@ class LedgerViewModel(
     }
 
     fun deleteBajar(bajarId: String) {
-        _optimisticPatch.update { it.copy(deletedBajarIds = it.deletedBajarIds + bajarId) }
+        updateOptimistic { it.copy(deletedBajarIds = it.deletedBajarIds + bajarId) }
         viewModelScope.launch {
             val res = repository.deleteBajar(bajarId)
             res.fold(
@@ -891,7 +900,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(deletedBajarIds = p.deletedBajarIds - bajarId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(deletedBajarIds = p.deletedBajarIds - bajarId) }
+                    updateOptimistic { p -> p.copy(deletedBajarIds = p.deletedBajarIds - bajarId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -934,7 +943,7 @@ class LedgerViewModel(
             createdAt = now,
             updatedAt = now
         )
-        _optimisticPatch.update { it.copy(addedTransfers = it.addedTransfers + optimisticTransfer) }
+        updateOptimistic { it.copy(addedTransfers = it.addedTransfers + optimisticTransfer) }
         onDone()
 
         viewModelScope.launch {
@@ -955,7 +964,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(addedTransfers = p.addedTransfers.filterNot { tr -> tr.id == docId }) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(addedTransfers = p.addedTransfers.filterNot { tr -> tr.id == docId }) }
+                    updateOptimistic { p -> p.copy(addedTransfers = p.addedTransfers.filterNot { tr -> tr.id == docId }) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -993,7 +1002,7 @@ class LedgerViewModel(
             year = DateUtils.epochDayToYear(dateEpochDay),
             updatedAt = Timestamp.now()
         )
-        _optimisticPatch.update { it.copy(updatedTransfers = it.updatedTransfers + (transferId to patched)) }
+        updateOptimistic { it.copy(updatedTransfers = it.updatedTransfers + (transferId to patched)) }
         onDone()
 
         viewModelScope.launch {
@@ -1014,7 +1023,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(updatedTransfers = p.updatedTransfers - transferId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(updatedTransfers = p.updatedTransfers - transferId) }
+                    updateOptimistic { p -> p.copy(updatedTransfers = p.updatedTransfers - transferId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -1022,7 +1031,7 @@ class LedgerViewModel(
     }
 
     fun deleteTransfer(transferId: String) {
-        _optimisticPatch.update { it.copy(deletedTransferIds = it.deletedTransferIds + transferId) }
+        updateOptimistic { it.copy(deletedTransferIds = it.deletedTransferIds + transferId) }
         viewModelScope.launch {
             val res = repository.deleteTransfer(transferId)
             res.fold(
@@ -1032,7 +1041,7 @@ class LedgerViewModel(
                     schedulePatchCleanup { p -> p.copy(deletedTransferIds = p.deletedTransferIds - transferId) }
                 },
                 onFailure = { err ->
-                    _optimisticPatch.update { p -> p.copy(deletedTransferIds = p.deletedTransferIds - transferId) }
+                    updateOptimistic { p -> p.copy(deletedTransferIds = p.deletedTransferIds - transferId) }
                     _messages.tryEmit(err.message ?: "Operation failed")
                 }
             )
@@ -1128,6 +1137,6 @@ class LedgerViewModel(
     private companion object {
         const val TAG = "LedgerVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
-        const val OPTIMISTIC_TTL_MILLIS = 4000L
+        const val OPTIMISTIC_TTL_MILLIS = 12000L
     }
 }

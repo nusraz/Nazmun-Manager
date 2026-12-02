@@ -266,10 +266,38 @@ internal fun formatSearchNumericTokens(vararg numbers: Double): String {
     return sb.toString()
 }
 
+private fun normalizeSearchDigits(input: String): String {
+    var hasNonAsciiDigit = false
+    for (i in 0 until input.length) {
+        val ch = input[i]
+        if (ch > '\u007f' && Character.isDigit(ch)) {
+            hasNonAsciiDigit = true
+            break
+        }
+    }
+    if (!hasNonAsciiDigit) return input
+    return buildString(input.length) {
+        for (i in 0 until input.length) {
+            val ch = input[i]
+            if (ch > '\u007f' && Character.isDigit(ch)) {
+                val dv = Character.getNumericValue(ch)
+                if (dv in 0..9) {
+                    append(('0'.code + dv).toChar())
+                } else {
+                    append(ch)
+                }
+            } else {
+                append(ch)
+            }
+        }
+    }
+}
+
 internal fun matchesModifySearch(searchText: String, query: String): Boolean {
-    val rawQ = query.trim().lowercase()
+    val rawQ = normalizeSearchDigits(query.trim().lowercase())
     if (rawQ.isEmpty()) return true
-    if (searchText.contains(rawQ)) return true
+    val normalizedTarget = normalizeSearchDigits(searchText)
+    if (normalizedTarget.contains(rawQ)) return true
     val compactQ = buildString(rawQ.length) {
         for (ch in rawQ) {
             if (ch != ',' && ch != ' ' && ch != '+' &&
@@ -279,7 +307,7 @@ internal fun matchesModifySearch(searchText: String, query: String): Boolean {
             }
         }
     }.trimStart('-')
-    return compactQ.isNotEmpty() && searchText.contains(compactQ)
+    return compactQ.isNotEmpty() && normalizedTarget.contains(compactQ)
 }
 
 private fun buildIndexedModifiableRows(
@@ -1098,7 +1126,8 @@ private fun EditTransactionDialog(
                     .flatMap { it.category.split(",") }
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + selectedCategories).distinct()
+                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + selectedCategories)
+                    .distinctBy { it.lowercase() }
             }
 
             CategorySelectorSection(

@@ -39,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 class LedgerRepository(
     private val dbProvider: suspend () -> FirebaseFirestore,
@@ -188,13 +189,15 @@ class LedgerRepository(
             return Result.failure(IllegalStateException("Signed-in user mismatch."))
         }
         return try {
-            coroutineScope {
-                val base = userDoc(uid)
-                listOf("banks", "transactions", "meals", "bajar", "transfers").map { sub ->
-                    async(Dispatchers.IO) {
-                        base.collection(sub).get(Source.SERVER).await()
-                    }
-                }.awaitAll()
+            withTimeout(6_500L) {
+                coroutineScope {
+                    val base = userDoc(uid)
+                    listOf("banks", "transactions", "meals", "bajar", "transfers").map { sub ->
+                        async(Dispatchers.IO) {
+                            base.collection(sub).get(Source.SERVER).await()
+                        }
+                    }.awaitAll()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

@@ -42,6 +42,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -601,14 +602,16 @@ fun DashboardScreen(
                         .horizontalScroll(bankScrollState, flingBehavior = silkyFling)
                 ) {
                     bankCardItems.forEach { item ->
-                        BankAccountCard(
-                            item = item,
-                            metrics = cardMetrics,
-                            onClick = {
-                                editingBank = item.bank
-                                showBankDialog = true
-                            }
-                        )
+                        key(item.bank.id) {
+                            BankAccountCard(
+                                item = item,
+                                metrics = cardMetrics,
+                                onClick = {
+                                    editingBank = item.bank
+                                    showBankDialog = true
+                                }
+                            )
+                        }
                     }
                 }
             }

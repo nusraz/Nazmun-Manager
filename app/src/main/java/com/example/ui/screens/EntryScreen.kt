@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -378,7 +379,8 @@ fun EntryScreen(
                                     .flatMap { it.category.split(",") }
                                     .map { it.trim() }
                                     .filter { it.isNotEmpty() }
-                                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used).distinct()
+                                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used)
+                                    .distinctBy { it.lowercase() }
                             }
 
                             CategorySelectorSection(
@@ -920,28 +922,30 @@ private fun RecentTransactionsCardSection(
         testTag = "recent_entries_income_exp"
     ) {
         transactions.forEach { tx ->
-            val isInc = tx.type == TransactionType.INCOME.name
-            val tint = if (isInc) incomeTint else expenseTint
-            val bg = if (isInc) incomeBg else expenseBg
-            val sub = buildString {
-                append(DateUtils.epochDayToDisplayDate(tx.dateEpochDay))
-                append(" • ")
-                append(tx.bankName)
-                tx.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            key(tx.id) {
+                val isInc = tx.type == TransactionType.INCOME.name
+                val tint = if (isInc) incomeTint else expenseTint
+                val bg = if (isInc) incomeBg else expenseBg
+                val sub = buildString {
+                    append(DateUtils.epochDayToDisplayDate(tx.dateEpochDay))
                     append(" • ")
-                    append(it)
+                    append(tx.bankName)
+                    tx.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        append(" • ")
+                        append(it)
+                    }
                 }
+                val amt = DateUtils.formatMoney(tx.amount)
+                RecentEntryItemRow(
+                    icon = if (isInc) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                    iconTint = tint,
+                    badgeBg = bg,
+                    title = tx.category,
+                    subtitle = sub,
+                    trailingText = if (isInc) "+$amt" else "-$amt",
+                    trailingColor = tint
+                )
             }
-            val amt = DateUtils.formatMoney(tx.amount)
-            RecentEntryItemRow(
-                icon = if (isInc) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
-                iconTint = tint,
-                badgeBg = bg,
-                title = tx.category,
-                subtitle = sub,
-                trailingText = if (isInc) "+$amt" else "-$amt",
-                trailingColor = tint
-            )
         }
     }
 }
@@ -962,25 +966,27 @@ private fun RecentMealsCardSection(
         testTag = "recent_entries_meal"
     ) {
         meals.forEach { m ->
-            val bStr = DateUtils.formatMealCount(m.breakfastCount)
-            val lStr = DateUtils.formatMealCount(m.lunchCount)
-            val dStr = DateUtils.formatMealCount(m.dinnerCount)
-            val sub = buildString {
-                append("B: $bStr • L: $lStr • D: $dStr")
-                m.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                    append(" • ")
-                    append(it)
+            key(m.id) {
+                val bStr = DateUtils.formatMealCount(m.breakfastCount)
+                val lStr = DateUtils.formatMealCount(m.lunchCount)
+                val dStr = DateUtils.formatMealCount(m.dinnerCount)
+                val sub = buildString {
+                    append("B: $bStr • L: $lStr • D: $dStr")
+                    m.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        append(" • ")
+                        append(it)
+                    }
                 }
+                RecentEntryItemRow(
+                    icon = Icons.Rounded.Restaurant,
+                    iconTint = mealTint,
+                    badgeBg = mealBg,
+                    title = DateUtils.epochDayToDisplayDate(m.dateEpochDay),
+                    subtitle = sub,
+                    trailingText = "${DateUtils.formatMealCount(m.totalMeals)} ${strings.mealsUnit}",
+                    trailingColor = mealTint
+                )
             }
-            RecentEntryItemRow(
-                icon = Icons.Rounded.Restaurant,
-                iconTint = mealTint,
-                badgeBg = mealBg,
-                title = DateUtils.epochDayToDisplayDate(m.dateEpochDay),
-                subtitle = sub,
-                trailingText = "${DateUtils.formatMealCount(m.totalMeals)} ${strings.mealsUnit}",
-                trailingColor = mealTint
-            )
         }
     }
 }
@@ -1001,24 +1007,26 @@ private fun RecentBajarCardSection(
         testTag = "recent_entries_bajar"
     ) {
         bajarList.forEach { b ->
-            val sub = buildString {
-                append(DateUtils.epochDayToDisplayDate(b.dateEpochDay))
-                append(" • ")
-                append(b.bankName)
-                b.quantityNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            key(b.id) {
+                val sub = buildString {
+                    append(DateUtils.epochDayToDisplayDate(b.dateEpochDay))
                     append(" • ")
-                    append(it)
+                    append(b.bankName)
+                    b.quantityNote?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        append(" • ")
+                        append(it)
+                    }
                 }
+                RecentEntryItemRow(
+                    icon = Icons.Rounded.ShoppingBasket,
+                    iconTint = bajarTint,
+                    badgeBg = bajarBg,
+                    title = b.itemTitle,
+                    subtitle = sub,
+                    trailingText = "-${DateUtils.formatMoney(b.amount)}",
+                    trailingColor = bajarTint
+                )
             }
-            RecentEntryItemRow(
-                icon = Icons.Rounded.ShoppingBasket,
-                iconTint = bajarTint,
-                badgeBg = bajarBg,
-                title = b.itemTitle,
-                subtitle = sub,
-                trailingText = "-${DateUtils.formatMoney(b.amount)}",
-                trailingColor = bajarTint
-            )
         }
     }
 }
@@ -1038,22 +1046,24 @@ private fun RecentTransfersCardSection(
         testTag = "recent_entries_transfer"
     ) {
         transfers.forEach { tr ->
-            val sub = buildString {
-                append(DateUtils.epochDayToDisplayDate(tr.dateEpochDay))
-                tr.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                    append(" • ")
-                    append(it)
+            key(tr.id) {
+                val sub = buildString {
+                    append(DateUtils.epochDayToDisplayDate(tr.dateEpochDay))
+                    tr.note?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                        append(" • ")
+                        append(it)
+                    }
                 }
+                RecentEntryItemRow(
+                    icon = Icons.Rounded.SwapHoriz,
+                    iconTint = primaryColor,
+                    badgeBg = primaryBg,
+                    title = "${tr.fromBankName} ➔ ${tr.toBankName}",
+                    subtitle = sub,
+                    trailingText = DateUtils.formatMoney(tr.amount),
+                    trailingColor = primaryColor
+                )
             }
-            RecentEntryItemRow(
-                icon = Icons.Rounded.SwapHoriz,
-                iconTint = primaryColor,
-                badgeBg = primaryBg,
-                title = "${tr.fromBankName} ➔ ${tr.toBankName}",
-                subtitle = sub,
-                trailingText = DateUtils.formatMoney(tr.amount),
-                trailingColor = primaryColor
-            )
         }
     }
 }

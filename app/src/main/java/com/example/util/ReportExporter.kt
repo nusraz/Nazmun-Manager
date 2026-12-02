@@ -11,6 +11,7 @@ import com.example.model.FinanceTransaction
 import com.example.model.MealLog
 import com.example.model.TransactionType
 import com.example.model.TransferLog
+import com.example.model.epochMillisFast
 import java.io.File
 
 object ReportExporter {
@@ -84,10 +85,26 @@ object ReportExporter {
         val safeName = periodTitle.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         val csvFile = File(reportsDir, "Nazmun_Manager_$safeName.csv")
 
-        val orderedTx = transactions.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
-        val orderedBajar = bajar.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
-        val orderedTransfers = transfers.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
-        val orderedMeals = meals.sortedWith(compareBy({ it.dateEpochDay }, { it.id }))
+        val orderedTx = transactions.sortedWith(
+            compareBy<FinanceTransaction> { it.dateEpochDay }
+                .thenBy { it.createdAt.epochMillisFast }
+                .thenBy { it.id }
+        )
+        val orderedBajar = bajar.sortedWith(
+            compareBy<BajarLog> { it.dateEpochDay }
+                .thenBy { it.createdAt.epochMillisFast }
+                .thenBy { it.id }
+        )
+        val orderedTransfers = transfers.sortedWith(
+            compareBy<TransferLog> { it.dateEpochDay }
+                .thenBy { it.createdAt.epochMillisFast }
+                .thenBy { it.id }
+        )
+        val orderedMeals = meals.sortedWith(
+            compareBy<MealLog> { it.dateEpochDay }
+                .thenBy { it.createdAt.epochMillisFast }
+                .thenBy { it.id }
+        )
 
         val csv = buildString {
             appendLine("Section,Date,TypeOrMeal,TitleOrCategory,Bank,AmountOrTotalMeals,Details")
