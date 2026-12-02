@@ -116,6 +116,22 @@ private fun EntryTab.localizedLabel(strings: AppStrings): String = when (this) {
     EntryTab.INTER_TRANSFER -> strings.tabTransfer
 }
 
+private fun parseAmountInput(raw: String): Double? {
+    val cleaned = buildString(raw.length) {
+        for (ch in raw.trim()) {
+            when {
+                ch == ',' || ch == ' ' -> Unit
+                ch > '\u007f' && Character.isDigit(ch) -> {
+                    val dv = Character.getNumericValue(ch)
+                    if (dv in 0..9) append(('0'.code + dv).toChar()) else append(ch)
+                }
+                else -> append(ch)
+            }
+        }
+    }
+    return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun EntryScreen(
@@ -337,7 +353,7 @@ fun EntryScreen(
                             )
 
                             // Live projected balance preview!
-                            val parsedAmt = txAmount.toDoubleOrNull()?.takeIf { it.isFinite() }
+                            val parsedAmt = parseAmountInput(txAmount)
                             if (selectedSummary != null && parsedAmt != null && parsedAmt > 0) {
                                 val projected = if (txType == TransactionType.INCOME) {
                                     selectedSummary.currentBalance + parsedAmt
@@ -412,7 +428,7 @@ fun EntryScreen(
 
                             Button(
                                 onClick = {
-                                    val amt = txAmount.toDoubleOrNull()
+                                    val amt = parseAmountInput(txAmount)
                                     val bank = selectedSummary?.bank
                                     val joinedCategory = joinCategorySelection(txSelectedCategories)
                                     when {
@@ -627,7 +643,7 @@ fun EntryScreen(
                                 onAddNewBank = { showAddBankDialog = true }
                             )
 
-                            val parsedBajar = bajarAmount.toDoubleOrNull()?.takeIf { it.isFinite() }
+                            val parsedBajar = parseAmountInput(bajarAmount)
                             if (selectedSummary != null && parsedBajar != null && parsedBajar > 0) {
                                 Surface(
                                     color = BajarAmber.copy(alpha = 0.1f),
@@ -658,7 +674,7 @@ fun EntryScreen(
 
                             Button(
                                 onClick = {
-                                    val amt = bajarAmount.toDoubleOrNull()
+                                    val amt = parseAmountInput(bajarAmount)
                                     val bank = selectedSummary?.bank
                                     when {
                                         bajarTitle.trim().isEmpty() -> bajarError = "Enter what you bought in bajar."
@@ -799,7 +815,7 @@ fun EntryScreen(
 
                         val fromSummary = bundle.bankSummaries.firstOrNull { it.bank.id == transferFromBankId }
                         val toSummary = bundle.bankSummaries.firstOrNull { it.bank.id == transferToBankId }
-                        val parsedTransferAmt = transferAmount.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                        val parsedTransferAmt = parseAmountInput(transferAmount)?.takeIf { it > 0.0 }
                         if (fromSummary != null && toSummary != null && fromSummary.bank.id != toSummary.bank.id && parsedTransferAmt != null) {
                             Surface(
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -850,7 +866,7 @@ fun EntryScreen(
 
                         Button(
                             onClick = {
-                                val amt = transferAmount.toDoubleOrNull()
+                                val amt = parseAmountInput(transferAmount)
                                 val fromBank = bundle.bankSummaries.firstOrNull { it.bank.id == transferFromBankId }?.bank
                                 val toBank = bundle.bankSummaries.firstOrNull { it.bank.id == transferToBankId }?.bank
                                 when {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,26 +53,22 @@ import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -82,8 +78,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BajarAmber
@@ -305,20 +299,60 @@ fun FastText(
     )
 }
 
-private class AutoFitLayoutCache {
-    var text: String = ""
-    var style: TextStyle? = null
-    var maxWidthPx: Int = -1
-    var minFontSize: TextUnit = TextUnit.Unspecified
-    var textAlign: TextAlign = TextAlign.Start
-    var layoutDirection: LayoutDirection? = null
-    var result: TextLayoutResult? = null
+private fun computeAutoFitTextStyle(
+    textMeasurer: TextMeasurer,
+    text: String,
+    style: TextStyle,
+    minFontSize: TextUnit,
+    textAlign: TextAlign,
+    maxWidthPx: Int,
+    layoutDirection: LayoutDirection,
+): TextStyle {
+    val styled = style.copy(textAlign = textAlign)
+    val baseSize = if (style.fontSize != TextUnit.Unspecified) style.fontSize.value else 16f
+    val minSize = minFontSize.value.coerceAtMost(baseSize)
+    if (maxWidthPx <= 0 || maxWidthPx == Constraints.Infinity || minSize >= baseSize || text.isEmpty()) {
+        return styled
+    }
+
+    val maxFit = textMeasurer.measure(
+        text = text,
+        style = styled,
+        maxLines = 1,
+        softWrap = false,
+        layoutDirection = layoutDirection
+    )
+    if (!maxFit.didOverflowWidth && maxFit.size.width <= maxWidthPx) {
+        return styled
+    }
+
+    var lo = (minSize * 2f).toInt()
+    var hi = ((baseSize * 2f).toInt() - 1).coerceAtLeast(lo)
+    var bestSp = minSize.sp
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        val candSp = (mid / 2f).sp
+        val res: TextLayoutResult = textMeasurer.measure(
+            text = text,
+            style = styled.copy(fontSize = candSp),
+            maxLines = 1,
+            softWrap = false,
+            layoutDirection = layoutDirection
+        )
+        if (!res.didOverflowWidth && res.size.width <= maxWidthPx) {
+            bestSp = candSp
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    return styled.copy(fontSize = bestSp)
 }
 
 /**
- * Single-pass auto-fitting text for balance counters, KPI cards, and monetary amounts.
- * Uses [Layout] + shared [TextMeasurer] + binary search (zero SubcomposeLayout overhead)
- * to pick the largest readable font size between [minFontSize] and `style.fontSize`.
+ * Single-line auto-fitting text for balance counters, KPI cards, and monetary amounts.
+ * Uses [BoxWithConstraints] + [BasicText] so text updates redraw natively on the exact frame
+ * even inside fixed-width balance cards.
  */
 @Composable
 fun AutoFitAmountText(
@@ -330,132 +364,46 @@ fun AutoFitAmountText(
     textAlign: TextAlign = TextAlign.Start,
 ) {
     val textMeasurer = LocalAppTextMeasurer.current ?: rememberTextMeasurer()
-    val cache = remember { AutoFitLayoutCache() }
-    val latestText = rememberUpdatedState(text)
-    val latestStyle = rememberUpdatedState(style)
-    val latestMinFontSize = rememberUpdatedState(minFontSize)
-    val latestTextAlign = rememberUpdatedState(textAlign)
-    val latestColor = rememberUpdatedState(color)
-
-    val measurePolicy = remember(textMeasurer, text, style, minFontSize, textAlign, cache) {
-        MeasurePolicy { _, constraints ->
-            val maxWidthPx = constraints.maxWidth
-            val cached = cache.result
-            val chosen = if (
-                cached != null &&
-                cache.text == text &&
-                cache.style == style &&
-                cache.maxWidthPx == maxWidthPx &&
-                cache.minFontSize == minFontSize &&
-                cache.textAlign == textAlign &&
-                cache.layoutDirection == layoutDirection
-            ) {
-                cached
-            } else {
-                val baseSize = if (style.fontSize != TextUnit.Unspecified) style.fontSize.value else 16f
-                val minSize = minFontSize.value.coerceAtMost(baseSize)
-                val styled = style.copy(textAlign = textAlign)
-                val maxFit = textMeasurer.measure(
-                    text = text,
-                    style = styled,
-                    maxLines = 1,
-                    softWrap = false,
-                    layoutDirection = layoutDirection
-                )
-                val fitted = if (
-                    maxWidthPx <= 0 ||
-                    maxWidthPx == Constraints.Infinity ||
-                    (!maxFit.didOverflowWidth && maxFit.size.width <= maxWidthPx) ||
-                    minSize >= baseSize
-                ) {
-                    maxFit
-                } else {
-                    var lo = (minSize * 2f).toInt()
-                    var hi = ((baseSize * 2f).toInt() - 1).coerceAtLeast(lo)
-                    var best: TextLayoutResult? = null
-                    while (lo <= hi) {
-                        val mid = (lo + hi) ushr 1
-                        val candSp = (mid / 2f).sp
-                        val res = textMeasurer.measure(
-                            text = text,
-                            style = styled.copy(fontSize = candSp),
-                            maxLines = 1,
-                            softWrap = false,
-                            layoutDirection = layoutDirection
-                        )
-                        if (!res.didOverflowWidth && res.size.width <= maxWidthPx) {
-                            best = res
-                            lo = mid + 1
-                        } else {
-                            hi = mid - 1
-                        }
-                    }
-                    best ?: textMeasurer.measure(
-                        text = text,
-                        style = styled.copy(fontSize = minSize.sp),
-                        maxLines = 1,
-                        softWrap = false,
-                        layoutDirection = layoutDirection
-                    )
-                }
-                cache.text = text
-                cache.style = style
-                cache.maxWidthPx = maxWidthPx
-                cache.minFontSize = minFontSize
-                cache.textAlign = textAlign
-                cache.layoutDirection = layoutDirection
-                cache.result = fitted
-                fitted
-            }
-
-            val w = constraints.constrainWidth(chosen.size.width)
-            val h = constraints.constrainHeight(chosen.size.height)
-            layout(w, h) {}
-        }
+    val layoutDirection = LocalLayoutDirection.current
+    val contentAlignment = when (textAlign) {
+        TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
+        TextAlign.Center -> Alignment.Center
+        else -> Alignment.CenterStart
     }
 
-    Layout(
-        measurePolicy = measurePolicy,
-        modifier = modifier
-            .semantics { this.text = AnnotatedString(text) }
-            .drawBehind {
-                // Subscribe Draw phase to snapshot state so fixed-width balance counters
-                // always redraw immediately even when pixel width/height does not change.
-                val curText = latestText.value
-                val curStyle = latestStyle.value
-                val curMinFont = latestMinFontSize.value
-                val curAlign = latestTextAlign.value
-                val curColor = latestColor.value
-
-                val res = cache.result?.takeIf {
-                    cache.text == curText &&
-                        cache.style == curStyle &&
-                        cache.minFontSize == curMinFont &&
-                        cache.textAlign == curAlign &&
-                        cache.layoutDirection == layoutDirection
-                } ?: textMeasurer.measure(
-                    text = curText,
-                    style = curStyle.copy(textAlign = curAlign),
-                    maxLines = 1,
-                    softWrap = false,
-                    layoutDirection = layoutDirection
-                )
-
-                val dx = when (curAlign) {
-                    TextAlign.End, TextAlign.Right -> (size.width - res.size.width).coerceAtLeast(0f)
-                    TextAlign.Center -> ((size.width - res.size.width) * 0.5f).coerceAtLeast(0f)
-                    else -> 0f
-                }
-                val dy = ((size.height - res.size.height) * 0.5f).coerceAtLeast(0f)
-                if (res.size.width > size.width || res.size.height > size.height) {
-                    clipRect {
-                        drawText(textLayoutResult = res, color = curColor, topLeft = Offset(dx, dy))
-                    }
-                } else {
-                    drawText(textLayoutResult = res, color = curColor, topLeft = Offset(dx, dy))
-                }
-            }
-    )
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = contentAlignment
+    ) {
+        val maxWidthPx = constraints.maxWidth
+        val fittedStyle = remember(
+            textMeasurer,
+            text,
+            style,
+            minFontSize,
+            textAlign,
+            maxWidthPx,
+            layoutDirection
+        ) {
+            computeAutoFitTextStyle(
+                textMeasurer = textMeasurer,
+                text = text,
+                style = style,
+                minFontSize = minFontSize,
+                textAlign = textAlign,
+                maxWidthPx = maxWidthPx,
+                layoutDirection = layoutDirection
+            )
+        }
+        BasicText(
+            text = text,
+            style = fittedStyle,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            color = ColorProducer { color }
+        )
+    }
 }
 
 @Composable
