@@ -406,6 +406,80 @@ fun AutoFitAmountText(
     }
 }
 
+/**
+ * Label text that tries to fit cleanly on 1 line down to [minFontSize], and falls back to 2 wrapped
+ * lines instead of truncating with an ellipsis on narrow screens or larger system font scales.
+ */
+@Composable
+fun AutoFitLabelText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    minFontSize: TextUnit = 9.sp,
+    textAlign: TextAlign = TextAlign.Start,
+) {
+    val textMeasurer = LocalAppTextMeasurer.current ?: rememberTextMeasurer()
+    val layoutDirection = LocalLayoutDirection.current
+    val contentAlignment = when (textAlign) {
+        TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
+        TextAlign.Center -> Alignment.Center
+        else -> Alignment.CenterStart
+    }
+
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = contentAlignment
+    ) {
+        val maxWidthPx = constraints.maxWidth
+        val (fittedStyle, needsTwoLines) = remember(
+            textMeasurer,
+            text,
+            style,
+            minFontSize,
+            textAlign,
+            maxWidthPx,
+            layoutDirection
+        ) {
+            val candidate = computeAutoFitTextStyle(
+                textMeasurer = textMeasurer,
+                text = text,
+                style = style,
+                minFontSize = minFontSize,
+                textAlign = textAlign,
+                maxWidthPx = maxWidthPx,
+                layoutDirection = layoutDirection
+            )
+            if (maxWidthPx <= 0 || maxWidthPx == Constraints.Infinity || text.isEmpty()) {
+                candidate to false
+            } else {
+                val check = textMeasurer.measure(
+                    text = text,
+                    style = candidate,
+                    maxLines = 1,
+                    softWrap = false,
+                    layoutDirection = layoutDirection
+                )
+                val overflows = check.didOverflowWidth || check.size.width > maxWidthPx
+                if (overflows) {
+                    val wrapSize = maxOf(minFontSize.value, 10f).sp
+                    candidate.copy(fontSize = wrapSize, lineHeight = (wrapSize.value * 1.2f).sp) to true
+                } else {
+                    candidate to false
+                }
+            }
+        }
+        BasicText(
+            text = text,
+            style = fittedStyle,
+            maxLines = if (needsTwoLines) 2 else 1,
+            softWrap = needsTwoLines,
+            overflow = TextOverflow.Clip,
+            color = ColorProducer { color }
+        )
+    }
+}
+
 @Composable
 fun FastProgressBar(
     progress: Float,

@@ -575,6 +575,7 @@ fun ReportsScreen(
                             ReportMetricLine(strings.totalIncome, statement.formattedIncome, incomeColor, mutedColor)
                             ReportMetricLine(strings.generalExpenses, statement.formattedGeneralExpense, expenseColor, mutedColor)
                             ReportMetricLine(strings.bajarExpenses, statement.formattedBajarExpense, bajarColor, mutedColor)
+                            ReportMetricLine(strings.totalExpenses, DateUtils.formatMoney(statement.totalOutflow), expenseColor, mutedColor)
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
                                 strings.netSavingsBalance,

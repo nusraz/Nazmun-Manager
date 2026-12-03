@@ -17,6 +17,7 @@ import com.example.ui.components.filterSimilarCategories
 import com.example.ui.components.joinCategorySelection
 import com.example.ui.components.parseCategorySelection
 import com.example.ui.components.toggleCategorySelection
+import com.example.ui.screens.computeDashboardMonthlyStats
 import com.example.ui.screens.formatSearchNumericTokens
 import com.example.ui.screens.matchesModifySearch
 import com.example.util.AppConfig
@@ -1200,5 +1201,38 @@ class ExampleUnitTest {
         )
         assertEquals(1800.0, rangeLoanFilter.rangeAvailableLoanAmount, 0.01)
         assertEquals(4300.0, rangeLoanFilter.availableLoanAmount, 0.01)
+    }
+
+    @Test
+    fun dashboardMonthlyStats_netCarriesForwardOpeningAndPreviousMonthsExpenses() {
+        val cash = BankAccount(id = "cash", name = "Cash", openingBalance = 10000.0)
+        val bkash = BankAccount(id = "bkash", name = "bKash", openingBalance = 5000.0)
+        val novDay = DateUtils.calendarToEpochDay(2026, 10, 15)
+        val decDay = DateUtils.calendarToEpochDay(2026, 11, 3)
+
+        val txs = listOf(
+            FinanceTransaction(id = "nov_inc", type = TransactionType.INCOME.name, amount = 20000.0, category = "Salary", bankId = cash.id, bankName = cash.name, dateEpochDay = novDay, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "nov_exp", type = TransactionType.EXPENSE.name, amount = 8000.0, category = "Rent", bankId = cash.id, bankName = cash.name, dateEpochDay = novDay, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "dec_exp", type = TransactionType.EXPENSE.name, amount = 3000.0, category = "Bills", bankId = bkash.id, bankName = bkash.name, dateEpochDay = decDay, yearMonth = "2026-12", year = 2026L)
+        )
+        val bajar = listOf(
+            BajarLog(id = "nov_baj", itemTitle = "Nov Bajar", amount = 2000.0, bankId = cash.id, bankName = cash.name, dateEpochDay = novDay, yearMonth = "2026-11", year = 2026L),
+            BajarLog(id = "dec_baj", itemTitle = "Dec Bajar", amount = 1500.0, bankId = bkash.id, bankName = bkash.name, dateEpochDay = decDay, yearMonth = "2026-12", year = 2026L)
+        )
+        val bundle = LedgerDataBundle(banks = listOf(cash, bkash), transactions = txs, bajar = bajar)
+
+        // December 2026 has 0 income and 4,500 expense, but carryover = 15,000 (opening) + 20,000 - 10,000 = 25,000.
+        // Net for Dec = 25,000 + 0 - 4,500 = +20,500 (matching totalBalanceAllBanks), NOT -4,500!
+        val decStats = computeDashboardMonthlyStats(bundle, "2026-12", "meal days", "bajar trips")
+        assertEquals(0.0, decStats.income, 0.01)
+        assertEquals(4500.0, decStats.totalExpense, 0.01)
+        assertEquals(20500.0, decStats.net, 0.01)
+        assertEquals(bundle.totalBalanceAllBanks, decStats.net, 0.01)
+
+        // November 2026 ignores December and equals 15,000 + 20,000 - 8,000 - 2,000 = +25,000
+        val novStats = computeDashboardMonthlyStats(bundle, "2026-11", "meal days", "bajar trips")
+        assertEquals(20000.0, novStats.income, 0.01)
+        assertEquals(10000.0, novStats.totalExpense, 0.01)
+        assertEquals(25000.0, novStats.net, 0.01)
     }
 }

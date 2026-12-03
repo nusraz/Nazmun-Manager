@@ -6,8 +6,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +73,7 @@ import com.example.model.TransactionType
 import com.example.model.epochMillisFast
 import com.example.ui.components.AddEditBankDialog
 import com.example.ui.components.AutoFitAmountText
+import com.example.ui.components.AutoFitLabelText
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.ExpenseColorFilter
 import com.example.ui.components.FastCardMetrics
@@ -124,7 +127,12 @@ private val HeroCircleLight = Color.White.copy(alpha = 0.08f)
 private val HeroCircleSoft = Color.White.copy(alpha = 0.05f)
 
 @Immutable
-private data class DashboardMonthlyStats(
+internal data class DashboardMonthlyStats(
+    val income: Double,
+    val generalExpense: Double,
+    val bajarExpense: Double,
+    val totalExpense: Double,
+    val net: Double,
     val formattedIncome: String,
     val formattedGeneralExpense: String,
     val formattedBajarExpense: String,
@@ -137,6 +145,86 @@ private data class DashboardMonthlyStats(
     val generalExpenseProgress: Float,
     val bajarExpenseProgress: Float,
 )
+
+internal fun computeDashboardMonthlyStats(
+    bundle: LedgerDataBundle,
+    selectedYearMonth: String,
+    mealDaysUnit: String,
+    bajarTripsUnit: String,
+): DashboardMonthlyStats {
+    val openingBalance = bundle.banks.sumOf { it.openingBalance }
+    var priorIncome = 0.0
+    var priorExpense = 0.0
+    var income = 0.0
+    var genExp = 0.0
+    for (tx in bundle.transactions) {
+        val ym = tx.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(tx.dateEpochDay) }
+        val isInc = tx.type == TransactionType.INCOME.name
+        if (ym == selectedYearMonth) {
+            if (isInc) income += tx.amount else genExp += tx.amount
+        } else if (ym < selectedYearMonth) {
+            if (isInc) priorIncome += tx.amount else priorExpense += tx.amount
+        }
+    }
+    var priorBajar = 0.0
+    var bajarExp = 0.0
+    var bajarCount = 0
+    for (b in bundle.bajar) {
+        val ym = b.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(b.dateEpochDay) }
+        if (ym == selectedYearMonth) {
+            bajarExp += b.amount
+            bajarCount++
+        } else if (ym < selectedYearMonth) {
+            priorBajar += b.amount
+        }
+    }
+    var mealsSum = 0.0
+    var mealCount = 0
+    for (m in bundle.meals) {
+        val ym = m.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(m.dateEpochDay) }
+        if (ym == selectedYearMonth) {
+            mealsSum += m.totalMeals
+            mealCount++
+        }
+    }
+    val activeBankIds = bundle.banks.map { it.id }.toSet()
+    var orphanedTransferMismatch = 0.0
+    if (activeBankIds.isNotEmpty()) {
+        for (tr in bundle.transfers) {
+            val ym = tr.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(tr.dateEpochDay) }
+            if (ym <= selectedYearMonth) {
+                val fromActive = tr.fromBankId in activeBankIds
+                val toActive = tr.toBankId in activeBankIds
+                if (fromActive != toActive) {
+                    orphanedTransferMismatch += if (toActive) tr.amount else -tr.amount
+                }
+            }
+        }
+    }
+    val totalExpense = genExp + bajarExp
+    val carriedForwardBalance = openingBalance + priorIncome - priorExpense - priorBajar + orphanedTransferMismatch
+    val net = carriedForwardBalance + income - totalExpense
+    val mealRate = if (mealsSum > 0.0) bajarExp / mealsSum else 0.0
+    val denominator = maxOf(income, totalExpense, 1.0)
+    return DashboardMonthlyStats(
+        income = income,
+        generalExpense = genExp,
+        bajarExpense = bajarExp,
+        totalExpense = totalExpense,
+        net = net,
+        formattedIncome = DateUtils.formatMoney(income),
+        formattedGeneralExpense = DateUtils.formatMoney(genExp),
+        formattedBajarExpense = DateUtils.formatMoney(bajarExp),
+        formattedTotalExpense = DateUtils.formatMoney(totalExpense),
+        formattedNet = DateUtils.formatMoney(net, showSign = true),
+        formattedTotalMeals = DateUtils.formatMealCount(mealsSum),
+        formattedMealRate = if (mealsSum > 0.0) DateUtils.formatMoney(mealRate) else DateUtils.formatMoney(0.0),
+        mealSubLabel = "$mealCount $mealDaysUnit • $bajarCount $bajarTripsUnit",
+        incomeProgress = (income / denominator).toFloat().coerceIn(0f, 1f),
+        generalExpenseProgress = (genExp / denominator).toFloat().coerceIn(0f, 1f),
+        bajarExpenseProgress = (bajarExp / denominator).toFloat().coerceIn(0f, 1f),
+    )
+}
 
 @Immutable
 private data class DashboardBankCardItem(
@@ -226,46 +314,21 @@ fun DashboardScreen(
         DateUtils.formatMoney(bundle.totalBalanceAllBanks)
     }
 
-    val stats = remember(bundle.transactions, bundle.bajar, bundle.meals, selectedYearMonth, currentLanguage, strings) {
-        var income = 0.0
-        var genExp = 0.0
-        for (tx in bundle.transactions) {
-            if (tx.yearMonth == selectedYearMonth) {
-                if (tx.type == TransactionType.INCOME.name) income += tx.amount else genExp += tx.amount
-            }
-        }
-        var bajarExp = 0.0
-        var bajarCount = 0
-        for (b in bundle.bajar) {
-            if (b.yearMonth == selectedYearMonth) {
-                bajarExp += b.amount
-                bajarCount++
-            }
-        }
-        var mealsSum = 0.0
-        var mealCount = 0
-        for (m in bundle.meals) {
-            if (m.yearMonth == selectedYearMonth) {
-                mealsSum += m.totalMeals
-                mealCount++
-            }
-        }
-        val totalExpense = genExp + bajarExp
-        val net = income - totalExpense
-        val mealRate = if (mealsSum > 0.0) bajarExp / mealsSum else 0.0
-        val denominator = maxOf(income, totalExpense, 1.0)
-        DashboardMonthlyStats(
-            formattedIncome = DateUtils.formatMoney(income),
-            formattedGeneralExpense = DateUtils.formatMoney(genExp),
-            formattedBajarExpense = DateUtils.formatMoney(bajarExp),
-            formattedTotalExpense = DateUtils.formatMoney(totalExpense),
-            formattedNet = DateUtils.formatMoney(net, showSign = true),
-            formattedTotalMeals = DateUtils.formatMealCount(mealsSum),
-            formattedMealRate = if (mealsSum > 0.0) DateUtils.formatMoney(mealRate) else DateUtils.formatMoney(0.0),
-            mealSubLabel = "$mealCount ${strings.mealDaysUnit} • $bajarCount ${strings.bajarTripsUnit}",
-            incomeProgress = (income / denominator).toFloat().coerceIn(0f, 1f),
-            generalExpenseProgress = (genExp / denominator).toFloat().coerceIn(0f, 1f),
-            bajarExpenseProgress = (bajarExp / denominator).toFloat().coerceIn(0f, 1f),
+    val stats = remember(
+        bundle.banks,
+        bundle.transactions,
+        bundle.bajar,
+        bundle.meals,
+        bundle.transfers,
+        selectedYearMonth,
+        currentLanguage,
+        strings
+    ) {
+        computeDashboardMonthlyStats(
+            bundle = bundle,
+            selectedYearMonth = selectedYearMonth,
+            mealDaysUnit = strings.mealDaysUnit,
+            bajarTripsUnit = strings.bajarTripsUnit,
         )
     }
 
@@ -473,7 +536,7 @@ fun DashboardScreen(
                         center = Offset(size.width * 0.1f, size.height * 0.95f)
                     )
                 }
-                .padding(20.dp)
+                .padding(horizontal = 16.dp, vertical = 18.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -516,23 +579,31 @@ fun DashboardScreen(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HeroStatPill(
                         label = strings.monthIncome,
                         value = stats.formattedIncome,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     HeroStatPill(
                         label = strings.monthExpenses,
                         value = stats.formattedTotalExpense,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1.1f)
+                            .fillMaxHeight()
                     )
                     HeroStatPill(
                         label = strings.netLabel,
                         value = stats.formattedNet,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .fillMaxHeight()
                     )
                 }
             }
@@ -826,23 +897,24 @@ fun DashboardScreen(
 @Composable
 private fun HeroStatPill(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
+        verticalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fastRoundedBg(HeroOverlayWhite, cornerRadiusDp = 14.dp)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
-        AutoFitAmountText(
+        AutoFitLabelText(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.85f),
-            minFontSize = 9.sp,
+            color = Color.White.copy(alpha = 0.88f),
+            minFontSize = 8.5.sp,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         AutoFitAmountText(
             text = value,
             style = MonoLabelLargeBold,
             color = Color.White,
-            minFontSize = 9.sp,
+            minFontSize = 8.sp,
             modifier = Modifier.fillMaxWidth()
         )
     }
