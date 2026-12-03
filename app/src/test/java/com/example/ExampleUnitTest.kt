@@ -1154,4 +1154,51 @@ class ExampleUnitTest {
         )
         assertEquals(4000.0, decExpenseFilter.availableLoanAmount, 0.01)
     }
+
+    @Test
+    fun statementBuilder_rangeAvailableLoanAmountMatchesSelectedDatesWhilePreservingAllMonths() {
+        val bank = BankAccount(id = "b1", name = "Main", openingBalance = 0.0)
+        val nov5 = DateUtils.calendarToEpochDay(2026, 10, 5)
+        val nov12 = DateUtils.calendarToEpochDay(2026, 10, 12)
+        val nov20 = DateUtils.calendarToEpochDay(2026, 10, 20)
+        val dec3 = DateUtils.calendarToEpochDay(2026, 11, 3)
+
+        val allTxs = listOf(
+            FinanceTransaction(id = "l1", type = TransactionType.INCOME.name, amount = 5000.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = nov5, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "l2", type = TransactionType.INCOME.name, amount = 3000.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = nov12, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "l3", type = TransactionType.EXPENSE.name, amount = 1200.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = nov20, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "l4", type = TransactionType.EXPENSE.name, amount = 2500.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = dec3, yearMonth = "2026-12", year = 2026L)
+        )
+        // Selected range: nov10 .. nov25 -> includes l2 (+3000) and l3 (-1200) => +1800
+        val nov10 = DateUtils.calendarToEpochDay(2026, 10, 10)
+        val nov25 = DateUtils.calendarToEpochDay(2026, 10, 25)
+        val rangeTxs = allTxs.filter { it.dateEpochDay in nov10..nov25 }
+        val bundle = LedgerDataBundle(banks = listOf(bank), transactions = allTxs)
+
+        val rangeStatement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.RANGE,
+            periodTitle = "10 Nov 2026 - 25 Nov 2026",
+            accountHolder = "Nazmun",
+            transactions = rangeTxs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            bankSummaries = bundle.bankSummaries,
+            categoryFilter = com.example.model.ReportCategoryFilter.ALL,
+            periodStartEpochDay = nov10,
+            allTransactions = allTxs
+        )
+
+        assertEquals(3000.0, rangeStatement.loanIncome, 0.01)
+        assertEquals(1200.0, rangeStatement.loanExpense, 0.01)
+        assertEquals(1800.0, rangeStatement.rangeAvailableLoanAmount, 0.01)
+        // All-months balance remains intact (8000 - 3700 = 4300)
+        assertEquals(4300.0, rangeStatement.availableLoanAmount, 0.01)
+
+        val rangeLoanFilter = StatementBuilder.applyCategoryFilter(
+            rangeStatement,
+            com.example.model.ReportCategoryFilter.LOAN
+        )
+        assertEquals(1800.0, rangeLoanFilter.rangeAvailableLoanAmount, 0.01)
+        assertEquals(4300.0, rangeLoanFilter.availableLoanAmount, 0.01)
+    }
 }

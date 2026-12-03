@@ -588,6 +588,21 @@ fun ReportsScreen(
                                 primaryColor,
                                 mutedColor
                             )
+                            if (statement.periodMode == ReportPeriodMode.RANGE) {
+                                ReportMetricLine(
+                                    strings.availableLoanRange,
+                                    statement.formattedRangeAvailableLoanAmount,
+                                    if (statement.rangeAvailableLoanAmount >= 0) primaryColor else expenseColor,
+                                    mutedColor
+                                )
+                                if (statement.loanIncome != 0.0 || statement.loanExpense != 0.0) {
+                                    FastText(
+                                        text = "+${DateUtils.formatMoney(statement.loanIncome)}  −  ${DateUtils.formatMoney(statement.loanExpense)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mutedColor
+                                    )
+                                }
+                            }
                             ReportMetricLine(
                                 strings.availableLoanAmount,
                                 statement.formattedAvailableLoanAmount,
@@ -623,6 +638,16 @@ fun ReportsScreen(
                                 expenseColor,
                                 mutedColor
                             )
+                            if (statement.periodMode == ReportPeriodMode.RANGE &&
+                                (statement.loanIncome != 0.0 || statement.loanExpense != 0.0)
+                            ) {
+                                ReportMetricLine(
+                                    strings.availableLoanRange,
+                                    statement.formattedRangeAvailableLoanAmount,
+                                    if (statement.rangeAvailableLoanAmount >= 0) primaryColor else expenseColor,
+                                    mutedColor
+                                )
+                            }
                             if (statement.allTimeLoanIncome != 0.0 || statement.allTimeLoanExpense != 0.0) {
                                 ReportMetricLine(
                                     strings.availableLoanAmount,
@@ -652,6 +677,14 @@ fun ReportsScreen(
                                 )
                             }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            if (statement.periodMode == ReportPeriodMode.RANGE) {
+                                ReportMetricLine(
+                                    strings.availableLoanRange,
+                                    statement.formattedRangeAvailableLoanAmount,
+                                    if (statement.rangeAvailableLoanAmount >= 0) primaryColor else expenseColor,
+                                    mutedColor
+                                )
+                            }
                             ReportMetricLine(
                                 strings.availableLoanAmount,
                                 statement.formattedAvailableLoanAmount,
@@ -1093,7 +1126,8 @@ fun ReportsScreen(
                                             meals = exportMeals,
                                             bajar = exportBajar,
                                             transfers = exportTransfers,
-                                            availableLoanAmount = statement.availableLoanAmount
+                                            availableLoanAmount = statement.availableLoanAmount,
+                                            rangeAvailableLoanAmount = if (statement.periodMode == ReportPeriodMode.RANGE) statement.rangeAvailableLoanAmount else null
                                         )
                                         ReportExporter.shareTextReport(context, periodTitle, summary)
                                     }

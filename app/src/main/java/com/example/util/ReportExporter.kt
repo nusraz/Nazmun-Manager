@@ -29,6 +29,7 @@ object ReportExporter {
         bajar: List<BajarLog>,
         transfers: List<TransferLog> = emptyList(),
         availableLoanAmount: Double? = null,
+        rangeAvailableLoanAmount: Double? = null,
     ): String {
         val totalExpense = generalExpense + bajarExpense
         val net = income - totalExpense
@@ -42,6 +43,9 @@ object ReportExporter {
             appendLine("Total Outflow:     ${DateUtils.formatMoney(totalExpense)}")
             appendLine("Net Balance:       ${DateUtils.formatMoney(net, showSign = true)}")
             appendLine("Inter Transfer:    ${DateUtils.formatMoney(totalTransferAmt)} (${transfers.size} transfers, neutral)")
+            if (rangeAvailableLoanAmount != null) {
+                appendLine("Available Loan:    ${DateUtils.formatMoney(rangeAvailableLoanAmount)} (Date Range)")
+            }
             if (availableLoanAmount != null) {
                 appendLine("Available Loan:    ${DateUtils.formatMoney(availableLoanAmount)} (All Months)")
             }

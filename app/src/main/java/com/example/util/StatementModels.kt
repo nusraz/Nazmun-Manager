@@ -131,6 +131,8 @@ data class FinancialStatementData(
     val formattedMealDays: String = "${meals.size} days",
     val formattedMealRate: String = if (totalMeals > 0) "${DateUtils.formatMoney(mealRate)} / meal" else "N/A",
 ) {
+    val rangeAvailableLoanAmount: Double get() = loanIncome - loanExpense
+    val formattedRangeAvailableLoanAmount: String get() = DateUtils.formatMoney(rangeAvailableLoanAmount)
     val totalOutflow: Double get() = totalGeneralExpense + totalBajarExpense
     val totalEntryCount: Int
         get() = when (categoryFilter) {
