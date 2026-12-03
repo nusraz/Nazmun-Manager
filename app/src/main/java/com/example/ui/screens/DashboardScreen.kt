@@ -6,10 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -579,31 +577,23 @@ fun DashboardScreen(
                 }
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HeroStatPill(
                         label = strings.monthIncome,
                         value = stats.formattedIncome,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                        modifier = Modifier.weight(1f)
                     )
                     HeroStatPill(
                         label = strings.monthExpenses,
                         value = stats.formattedTotalExpense,
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .fillMaxHeight()
+                        modifier = Modifier.weight(1.1f)
                     )
                     HeroStatPill(
                         label = strings.netLabel,
                         value = stats.formattedNet,
-                        modifier = Modifier
-                            .weight(0.95f)
-                            .fillMaxHeight()
+                        modifier = Modifier.weight(0.95f)
                     )
                 }
             }
@@ -899,6 +889,7 @@ private fun HeroStatPill(label: String, value: String, modifier: Modifier = Modi
     Column(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
+            .heightIn(min = 66.dp)
             .fastRoundedBg(HeroOverlayWhite, cornerRadiusDp = 14.dp)
             .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
