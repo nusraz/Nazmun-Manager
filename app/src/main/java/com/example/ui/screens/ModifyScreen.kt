@@ -366,7 +366,7 @@ private fun buildIndexedModifiableRows(
         )
     }
     bundle.transactions.forEach { tx ->
-        val isIncome = tx.type == TransactionType.INCOME.name
+        val isIncome = TransactionType.isIncomeRaw(tx.type)
         val cat = if (isIncome) ModifyFilter.INCOME else ModifyFilter.EXPENSE
         val text = buildString {
             append(tx.category.lowercase())
@@ -800,7 +800,7 @@ fun ModifyScreen(
                     val rowBg: Color
                     val rowFilter: ColorFilter
                     when (row) {
-                        is ModifiableRow.TxRow -> if (row.tx.type == TransactionType.INCOME.name) {
+                        is ModifiableRow.TxRow -> if (TransactionType.isIncomeRaw(row.tx.type)) {
                             rowPainter = incomePainter
                             rowTint = incomeColor
                             rowBg = incomeBg

@@ -1235,4 +1235,64 @@ class ExampleUnitTest {
         assertEquals(10000.0, novStats.totalExpense, 0.01)
         assertEquals(25000.0, novStats.net, 0.01)
     }
+
+    @Test
+    fun loanCategoryReview_matchesMultilingualMultiSelectAndCaseInsensitiveOldAndNewEntries() {
+        assertTrue(StatementBuilder.isLoanCategory("Loan"))
+        assertTrue(StatementBuilder.isLoanCategory("Personal Loan"))
+        assertTrue(StatementBuilder.isLoanCategory("Food, Loan"))
+        assertTrue(StatementBuilder.isLoanCategory("লোন"))
+        assertTrue(StatementBuilder.isLoanCategory("বন্ধু থেকে লোন"))
+        assertTrue(StatementBuilder.isLoanCategory("ঋণ"))
+        assertTrue(StatementBuilder.isLoanCategory("ধার"))
+        assertTrue(StatementBuilder.isLoanCategory("Family, কর্জ"))
+        assertTrue(StatementBuilder.isLoanCategory("Hand Borrow"))
+        assertFalse(StatementBuilder.isLoanCategory("Drink"))
+        assertFalse(StatementBuilder.isLoanCategory("Food, Transport"))
+        assertFalse(StatementBuilder.isLoanCategory("Salary"))
+
+        val bank = BankAccount(id = "b1", name = "Main", openingBalance = 0.0)
+        val sepDay = DateUtils.calendarToEpochDay(2026, 8, 10)
+        val octDay = DateUtils.calendarToEpochDay(2026, 9, 15)
+        val novDay = DateUtils.calendarToEpochDay(2026, 10, 20)
+
+        val allTxs = listOf(
+            FinanceTransaction(id = "old_inc_1", type = "Income", amount = 10000.0, category = "লোন", bankId = bank.id, bankName = bank.name, dateEpochDay = sepDay, yearMonth = "2026-09", year = 2026L),
+            FinanceTransaction(id = "old_inc_2", type = TransactionType.INCOME.name, amount = 5000.0, category = "Personal Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = octDay, yearMonth = "2026-10", year = 2026L),
+            FinanceTransaction(id = "old_exp_1", type = TransactionType.EXPENSE.name, amount = 4000.0, category = "Food, Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = octDay, yearMonth = "2026-10", year = 2026L),
+            FinanceTransaction(id = "new_exp_1", type = "expense", amount = 2500.0, category = "ঋণ", bankId = bank.id, bankName = bank.name, dateEpochDay = novDay, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "non_loan", type = TransactionType.EXPENSE.name, amount = 900.0, category = "Drink", bankId = bank.id, bankName = bank.name, dateEpochDay = novDay, yearMonth = "2026-11", year = 2026L)
+        )
+        val novTxs = allTxs.filter { it.yearMonth == "2026-11" }
+        val bundle = LedgerDataBundle(banks = listOf(bank), transactions = allTxs)
+
+        val novStatement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "November 2026",
+            accountHolder = "Nazmun",
+            transactions = novTxs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            bankSummaries = bundle.bankSummaries,
+            categoryFilter = com.example.model.ReportCategoryFilter.ALL,
+            allTransactions = allTxs
+        )
+
+        // All-time Loan: +10,000 (লোন) +5,000 (Personal Loan) -4,000 (Food, Loan) -2,500 (ঋণ) = 8,500; "Drink" excluded!
+        assertEquals(15000.0, novStatement.allTimeLoanIncome, 0.01)
+        assertEquals(6500.0, novStatement.allTimeLoanExpense, 0.01)
+        assertEquals(8500.0, novStatement.availableLoanAmount, 0.01)
+
+        // Period Loan for November only includes ঋণ repayment (-2,500)
+        assertEquals(1, novStatement.loanRows.size)
+        assertEquals(0.0, novStatement.loanIncome, 0.01)
+        assertEquals(2500.0, novStatement.loanExpense, 0.01)
+
+        val loanOnly = StatementBuilder.applyCategoryFilter(
+            novStatement,
+            com.example.model.ReportCategoryFilter.LOAN
+        )
+        assertEquals(1, loanOnly.loanRows.size)
+        assertEquals(8500.0, loanOnly.availableLoanAmount, 0.01)
+    }
 }

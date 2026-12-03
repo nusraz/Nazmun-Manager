@@ -939,7 +939,7 @@ private fun RecentTransactionsCardSection(
     ) {
         transactions.forEach { tx ->
             key(tx.id) {
-                val isInc = tx.type == TransactionType.INCOME.name
+                val isInc = TransactionType.isIncomeRaw(tx.type)
                 val tint = if (isInc) incomeTint else expenseTint
                 val bg = if (isInc) incomeBg else expenseBg
                 val sub = buildString {

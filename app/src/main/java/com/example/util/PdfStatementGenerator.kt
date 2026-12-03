@@ -1045,6 +1045,23 @@ object PdfStatementGenerator {
                 rightAlignedFrom = 3,
                 highlightColor = if (loanIn - loanOut >= 0) INCOME_GREEN else EXPENSE_RED
             )
+            if (statement.allTimeLoanIncome != loanIn || statement.allTimeLoanExpense != loanOut) {
+                ensureSpace(totalRowH, onPageBreakHeader = drawHeader)
+                drawTotalsRow(
+                    cells = listOf(
+                        "ALL MONTHS",
+                        "Previous + New Combined",
+                        "",
+                        StatementBuilder.formatPdfAmount(statement.allTimeLoanExpense),
+                        StatementBuilder.formatPdfAmount(statement.allTimeLoanIncome),
+                        StatementBuilder.formatPdfAmount(statement.availableLoanAmount)
+                    ),
+                    widths = cols,
+                    rowHeight = totalRowH,
+                    rightAlignedFrom = 3,
+                    highlightColor = if (statement.availableLoanAmount >= 0) BRAND_EMERALD_DARK else EXPENSE_RED
+                )
+            }
             y += 14f
         }
 

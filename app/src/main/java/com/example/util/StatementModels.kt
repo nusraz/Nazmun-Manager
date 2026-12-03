@@ -170,7 +170,7 @@ object StatementBuilder {
 
         val combinedUnsorted = ArrayList<RawStatementItem>(transactions.size + bajar.size)
         transactions.forEach { tx ->
-            val isIncome = tx.type == TransactionType.INCOME.name
+            val isIncome = TransactionType.isIncomeRaw(tx.type)
             if (isIncome) {
                 totalIncome += tx.amount
             } else {
@@ -387,7 +387,7 @@ object StatementBuilder {
         var allTimeLoanExpense = 0.0
         allTransactions.forEach { tx ->
             if (isLoanCategory(tx.category)) {
-                if (tx.type == TransactionType.INCOME.name) {
+                if (TransactionType.isIncomeRaw(tx.type)) {
                     allTimeLoanIncome += tx.amount
                 } else {
                     allTimeLoanExpense += tx.amount
@@ -405,7 +405,7 @@ object StatementBuilder {
         var unbankedNet = 0.0
 
         allTransactions.forEach { tx ->
-            val isInc = tx.type == TransactionType.INCOME.name
+            val isInc = TransactionType.isIncomeRaw(tx.type)
             val isUnlinked = activeBankIds.isNotEmpty() && tx.bankId !in activeBankIds
             if (isInc) {
                 allTimeIncome += tx.amount
@@ -670,8 +670,57 @@ object StatementBuilder {
         }
     }
 
-    private fun isLoanCategory(category: String): Boolean =
-        category.contains("loan", ignoreCase = true)
+    private val CATEGORY_TOKEN_SPLIT_REGEX = Regex("[\\s,/;&()\\-_+.:]+")
+    private val UNAMBIGUOUS_LOAN_SUBSTRINGS = listOf(
+        "loan",
+        "borrow",
+        "debt",
+        "lending",
+        "লোন",
+        "লোণ",
+        "ঋণ",
+        "কর্জ",
+        "হাওলাত",
+        "लोन",
+        "कर्ज़",
+        "कर्ज",
+        "उधार",
+        "قرض",
+        "préstamo",
+        "prestamo",
+        "empréstimo",
+        "emprestimo",
+        "pinjaman",
+        "kredi",
+        "ローン"
+    )
+    private val LOAN_EXACT_TOKENS = setOf(
+        "ধার",
+        "dhar",
+        "rin",
+        "karja",
+        "korjo",
+        "hawlat",
+        "howlat",
+        "emi",
+        "lend",
+        "lends",
+        "lent",
+        "prêt",
+        "pret",
+        "borç",
+        "borc",
+        "kredit"
+    )
+
+    fun isLoanCategory(category: String): Boolean {
+        val trimmed = category.trim()
+        if (trimmed.isEmpty()) return false
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (UNAMBIGUOUS_LOAN_SUBSTRINGS.any { lower.contains(it) }) return true
+        val tokens = lower.split(CATEGORY_TOKEN_SPLIT_REGEX).filter { it.isNotEmpty() }
+        return tokens.any { it in LOAN_EXACT_TOKENS }
+    }
 
     private fun isLoanRow(row: StatementLedgerRow): Boolean {
         return row.kind != StatementEntryKind.BAJAR &&

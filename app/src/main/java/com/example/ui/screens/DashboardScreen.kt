@@ -157,7 +157,7 @@ internal fun computeDashboardMonthlyStats(
     var genExp = 0.0
     for (tx in bundle.transactions) {
         val ym = tx.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(tx.dateEpochDay) }
-        val isInc = tx.type == TransactionType.INCOME.name
+        val isInc = TransactionType.isIncomeRaw(tx.type)
         if (ym == selectedYearMonth) {
             if (isInc) income += tx.amount else genExp += tx.amount
         } else if (ym < selectedYearMonth) {
@@ -344,7 +344,7 @@ fun DashboardScreen(
     val recentItems = remember(bundle.transactions, bundle.bajar, bundle.meals, bundle.transfers, currentLanguage, strings) {
         val list = ArrayList<RecentFeedItem>(18)
         bundle.transactions.take(6).forEach { tx ->
-            val isInc = tx.type == TransactionType.INCOME.name
+            val isInc = TransactionType.isIncomeRaw(tx.type)
             val shortDate = DateUtils.epochDayToShortDate(tx.dateEpochDay)
             val sub = if (!tx.note.isNullOrBlank()) "$shortDate • ${tx.bankName} • ${tx.note}" else "$shortDate • ${tx.bankName}"
             val amt = DateUtils.formatMoney(tx.amount)

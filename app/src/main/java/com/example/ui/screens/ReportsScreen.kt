@@ -133,32 +133,32 @@ private fun computeReportState(
     val filteredTx = bundle.transactions.filter { tx ->
         when (mode) {
             ReportPeriodMode.DAY -> tx.dateEpochDay == selectedEpochDay
-            ReportPeriodMode.MONTH -> tx.yearMonth == selectedYearMonth
-            ReportPeriodMode.YEAR -> tx.year == selectedYear
+            ReportPeriodMode.MONTH -> tx.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(tx.dateEpochDay) } == selectedYearMonth
+            ReportPeriodMode.YEAR -> (if (tx.year > 0L) tx.year else DateUtils.epochDayToYear(tx.dateEpochDay)) == selectedYear
             ReportPeriodMode.RANGE -> tx.dateEpochDay in effectiveStart..effectiveEnd
         }
     }
     val filteredBajar = bundle.bajar.filter { b ->
         when (mode) {
             ReportPeriodMode.DAY -> b.dateEpochDay == selectedEpochDay
-            ReportPeriodMode.MONTH -> b.yearMonth == selectedYearMonth
-            ReportPeriodMode.YEAR -> b.year == selectedYear
+            ReportPeriodMode.MONTH -> b.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(b.dateEpochDay) } == selectedYearMonth
+            ReportPeriodMode.YEAR -> (if (b.year > 0L) b.year else DateUtils.epochDayToYear(b.dateEpochDay)) == selectedYear
             ReportPeriodMode.RANGE -> b.dateEpochDay in effectiveStart..effectiveEnd
         }
     }
     val filteredMeals = bundle.meals.filter { m ->
         when (mode) {
             ReportPeriodMode.DAY -> m.dateEpochDay == selectedEpochDay
-            ReportPeriodMode.MONTH -> m.yearMonth == selectedYearMonth
-            ReportPeriodMode.YEAR -> m.year == selectedYear
+            ReportPeriodMode.MONTH -> m.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(m.dateEpochDay) } == selectedYearMonth
+            ReportPeriodMode.YEAR -> (if (m.year > 0L) m.year else DateUtils.epochDayToYear(m.dateEpochDay)) == selectedYear
             ReportPeriodMode.RANGE -> m.dateEpochDay in effectiveStart..effectiveEnd
         }
     }
     val filteredTransfers = bundle.transfers.filter { tr ->
         when (mode) {
             ReportPeriodMode.DAY -> tr.dateEpochDay == selectedEpochDay
-            ReportPeriodMode.MONTH -> tr.yearMonth == selectedYearMonth
-            ReportPeriodMode.YEAR -> tr.year == selectedYear
+            ReportPeriodMode.MONTH -> tr.yearMonth.ifBlank { DateUtils.epochDayToYearMonth(tr.dateEpochDay) } == selectedYearMonth
+            ReportPeriodMode.YEAR -> (if (tr.year > 0L) tr.year else DateUtils.epochDayToYear(tr.dateEpochDay)) == selectedYear
             ReportPeriodMode.RANGE -> tr.dateEpochDay in effectiveStart..effectiveEnd
         }
     }
@@ -649,6 +649,11 @@ fun ReportsScreen(
                                     if (statement.rangeAvailableLoanAmount >= 0) primaryColor else expenseColor,
                                     mutedColor
                                 )
+                                FastText(
+                                    text = "+${DateUtils.formatMoney(statement.loanIncome)}  −  ${DateUtils.formatMoney(statement.loanExpense)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedColor
+                                )
                             }
                             if (statement.allTimeLoanIncome != 0.0 || statement.allTimeLoanExpense != 0.0) {
                                 ReportMetricLine(
@@ -656,6 +661,11 @@ fun ReportsScreen(
                                     statement.formattedAvailableLoanAmount,
                                     if (statement.availableLoanAmount >= 0) primaryColor else expenseColor,
                                     mutedColor
+                                )
+                                FastText(
+                                    text = "+${DateUtils.formatMoney(statement.allTimeLoanIncome)}  −  ${DateUtils.formatMoney(statement.allTimeLoanExpense)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedColor
                                 )
                             }
                         }
@@ -686,6 +696,13 @@ fun ReportsScreen(
                                     if (statement.rangeAvailableLoanAmount >= 0) primaryColor else expenseColor,
                                     mutedColor
                                 )
+                                if (statement.loanIncome != 0.0 || statement.loanExpense != 0.0) {
+                                    FastText(
+                                        text = "+${DateUtils.formatMoney(statement.loanIncome)}  −  ${DateUtils.formatMoney(statement.loanExpense)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mutedColor
+                                    )
+                                }
                             }
                             ReportMetricLine(
                                 strings.availableLoanAmount,
@@ -693,6 +710,13 @@ fun ReportsScreen(
                                 if (statement.availableLoanAmount >= 0) primaryColor else expenseColor,
                                 mutedColor
                             )
+                            if (statement.allTimeLoanIncome != 0.0 || statement.allTimeLoanExpense != 0.0) {
+                                FastText(
+                                    text = "+${DateUtils.formatMoney(statement.allTimeLoanIncome)}  −  ${DateUtils.formatMoney(statement.allTimeLoanExpense)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedColor
+                                )
+                            }
                         }
                         ReportCategoryFilter.MEALS -> {
                             ReportMetricLine(strings.bajarExpenses, statement.formattedBajarExpense, bajarColor, mutedColor)
@@ -918,7 +942,30 @@ fun ReportsScreen(
                 }
                 if (statement.loanRows.isEmpty()) {
                     item(key = "empty_loan", contentType = "empty") {
-                        EmptyStatementCard(periodTitle = periodTitle)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EmptyStatementCard(periodTitle = periodTitle)
+                            if (statement.allTimeLoanIncome != 0.0 || statement.allTimeLoanExpense != 0.0) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner16, cardMetrics.stroke1)
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    ReportMetricLine(
+                                        strings.availableLoanAmount,
+                                        statement.formattedAvailableLoanAmount,
+                                        if (statement.availableLoanAmount >= 0) primaryColor else expenseColor,
+                                        mutedColor
+                                    )
+                                    FastText(
+                                        text = "+${DateUtils.formatMoney(statement.allTimeLoanIncome)}  −  ${DateUtils.formatMoney(statement.allTimeLoanExpense)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = mutedColor
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else {
                     items(
@@ -1052,9 +1099,9 @@ fun ReportsScreen(
                                     role = Role.Button,
                                     onClick = {
                                         val exportTx = when (categoryFilter) {
-                                            ReportCategoryFilter.INCOME -> filteredTx.filter { it.type == TransactionType.INCOME.name }
-                                            ReportCategoryFilter.KHOROCH -> filteredTx.filter { it.type != TransactionType.INCOME.name }
-                                            ReportCategoryFilter.LOAN -> filteredTx.filter { it.category.contains("loan", ignoreCase = true) }
+                                            ReportCategoryFilter.INCOME -> filteredTx.filter { TransactionType.isIncomeRaw(it.type) }
+                                            ReportCategoryFilter.KHOROCH -> filteredTx.filter { !TransactionType.isIncomeRaw(it.type) }
+                                            ReportCategoryFilter.LOAN -> filteredTx.filter { StatementBuilder.isLoanCategory(it.category) }
                                             ReportCategoryFilter.MEALS,
                                             ReportCategoryFilter.INTER_TRANSFER -> emptyList()
                                             else -> filteredTx
@@ -1100,9 +1147,9 @@ fun ReportsScreen(
                                     role = Role.Button,
                                     onClick = {
                                         val exportTx = when (categoryFilter) {
-                                            ReportCategoryFilter.INCOME -> filteredTx.filter { it.type == TransactionType.INCOME.name }
-                                            ReportCategoryFilter.KHOROCH -> filteredTx.filter { it.type != TransactionType.INCOME.name }
-                                            ReportCategoryFilter.LOAN -> filteredTx.filter { it.category.contains("loan", ignoreCase = true) }
+                                            ReportCategoryFilter.INCOME -> filteredTx.filter { TransactionType.isIncomeRaw(it.type) }
+                                            ReportCategoryFilter.KHOROCH -> filteredTx.filter { !TransactionType.isIncomeRaw(it.type) }
+                                            ReportCategoryFilter.LOAN -> filteredTx.filter { StatementBuilder.isLoanCategory(it.category) }
                                             ReportCategoryFilter.MEALS,
                                             ReportCategoryFilter.INTER_TRANSFER -> emptyList()
                                             else -> filteredTx

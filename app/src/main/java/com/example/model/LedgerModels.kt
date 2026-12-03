@@ -24,8 +24,15 @@ enum class TransactionType(val label: String) {
     EXPENSE("Expense");
 
     companion object {
-        fun fromRaw(raw: String): TransactionType =
-            entries.firstOrNull { it.name == raw } ?: EXPENSE
+        fun fromRaw(raw: String): TransactionType {
+            val cleaned = raw.trim()
+            return entries.firstOrNull {
+                it.name.equals(cleaned, ignoreCase = true) ||
+                    it.label.equals(cleaned, ignoreCase = true)
+            } ?: EXPENSE
+        }
+
+        fun isIncomeRaw(raw: String): Boolean = fromRaw(raw) == INCOME
     }
 }
 

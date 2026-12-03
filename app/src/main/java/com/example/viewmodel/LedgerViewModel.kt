@@ -224,7 +224,7 @@ private fun computeBankSummaries(
     val transfersOutByBank = HashMap<String, Double>(banks.size * 2)
 
     for (tx in transactions) {
-        if (tx.type == TransactionType.INCOME.name) {
+        if (TransactionType.isIncomeRaw(tx.type)) {
             incomeByBank[tx.bankId] = (incomeByBank[tx.bankId] ?: 0.0) + tx.amount
         } else {
             expenseByBank[tx.bankId] = (expenseByBank[tx.bankId] ?: 0.0) + tx.amount
