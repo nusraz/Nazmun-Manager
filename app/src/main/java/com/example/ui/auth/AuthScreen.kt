@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -159,6 +160,7 @@ fun AuthScreen(
                         shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(999.dp))
                             .clickable(role = Role.Button) { showLanguageDialog = true }
                             .testTag("login_language_button")
@@ -166,7 +168,7 @@ fun AuthScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Translate,
@@ -191,15 +193,13 @@ fun AuthScreen(
                     ) {
                         IconButton(
                             onClick = { onToggleDarkTheme(!isDarkTheme) },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .testTag("login_theme_toggle_button")
+                            modifier = Modifier.testTag("login_theme_toggle_button")
                         ) {
                             Icon(
                                 imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                                 contentDescription = if (isDarkTheme) strings.lightModeLabel else strings.darkModeLabel,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }

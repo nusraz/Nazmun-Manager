@@ -67,6 +67,7 @@ import com.example.ui.components.AutoFitAmountText
 import com.example.ui.components.BajarColorFilter
 import com.example.ui.components.FastCardMetrics
 import com.example.ui.components.FastText
+import com.example.ui.components.InstantPressIndication
 import com.example.ui.components.InstantSegmentedBar
 import com.example.ui.components.MealColorFilter
 import com.example.ui.components.MonthSelectorBar
@@ -262,39 +263,34 @@ fun MealBajarScreen(
                         color = mutedColor
                     )
                 }
-                Box(
-                    contentAlignment = Alignment.Center,
+                Surface(
+                    onClick = {
+                        if (subTab == 0) onQuickAddMeal() else onQuickAddBajar()
+                    },
+                    color = pillBg,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, pillAccent.copy(alpha = 0.28f)),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .heightIn(min = 44.dp)
                         .testTag("meal_bajar_quick_add")
                 ) {
-                    Surface(
-                        color = pillBg,
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, pillAccent.copy(alpha = 0.28f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(role = Role.Button) {
-                                if (subTab == 0) onQuickAddMeal() else onQuickAddBajar()
-                            }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = if (subTab == 0) "Add Meal" else "Add Bajar",
-                                tint = pillAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            FastText(
-                                text = if (subTab == 0) strings.tabMeal else strings.tabBajar,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = pillAccent
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = if (subTab == 0) "Add Meal" else "Add Bajar",
+                            tint = pillAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        FastText(
+                            text = if (subTab == 0) strings.tabMeal else strings.tabBajar,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = pillAccent
+                        )
                     }
                 }
             }
@@ -403,6 +399,7 @@ fun MealBajarScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 74.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .drawBehind {
                                 drawRoundRect(color = surfaceColor, cornerRadius = cardMetrics.corner16)
                                 drawRoundRect(color = borderColor, cornerRadius = cardMetrics.corner16, style = cardMetrics.stroke1)
@@ -417,6 +414,8 @@ fun MealBajarScreen(
                                 )
                             }
                             .clickable(
+                                interactionSource = null,
+                                indication = InstantPressIndication,
                                 role = Role.Button,
                                 onClick = { selectedMeal = meal }
                             )
@@ -472,6 +471,7 @@ fun MealBajarScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 74.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .drawBehind {
                                 drawRoundRect(color = surfaceColor, cornerRadius = cardMetrics.corner16)
                                 drawRoundRect(color = borderColor, cornerRadius = cardMetrics.corner16, style = cardMetrics.stroke1)
@@ -486,6 +486,8 @@ fun MealBajarScreen(
                                 )
                             }
                             .clickable(
+                                interactionSource = null,
+                                indication = InstantPressIndication,
                                 role = Role.Button,
                                 onClick = { selectedBajar = bajar }
                             )

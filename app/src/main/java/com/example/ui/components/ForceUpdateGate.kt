@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,6 +108,7 @@ fun ForceUpdateGate(
                     shape = RoundedCornerShape(999.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(999.dp))
                         .clickable(role = Role.Button) { showLanguageDialog = true }
                         .testTag("force_update_language_button")
@@ -114,7 +116,7 @@ fun ForceUpdateGate(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Translate,
@@ -138,15 +140,13 @@ fun ForceUpdateGate(
                 ) {
                     IconButton(
                         onClick = { onToggleDarkTheme(!isDarkTheme) },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .testTag("force_update_theme_toggle")
+                        modifier = Modifier.testTag("force_update_theme_toggle")
                     ) {
                         Icon(
                             imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                             contentDescription = if (isDarkTheme) strings.lightModeLabel else strings.darkModeLabel,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }

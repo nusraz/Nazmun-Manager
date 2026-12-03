@@ -1,31 +1,40 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,13 +53,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.util.rememberAppStrings
 import kotlinx.coroutines.delay
@@ -173,6 +190,8 @@ fun CategorySelectorSection(
     val strings = rememberAppStrings()
     val titleColor = MaterialTheme.colorScheme.onSurface
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
     var expanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
@@ -188,6 +207,14 @@ fun CategorySelectorSection(
         } else {
             filterSimilarCategories(availableCategories, searchQuery)
         }
+    }
+
+    val confirmAndClose = {
+        expanded = false
+        isSearching = false
+        searchQuery = ""
+        keyboardController?.hide()
+        focusManager.clearFocus()
     }
 
     Column(
@@ -224,9 +251,7 @@ fun CategorySelectorSection(
             }
             TextButton(
                 onClick = {
-                    expanded = false
-                    isSearching = false
-                    searchQuery = ""
+                    confirmAndClose()
                     limitWarning = null
                     onAddNewCategory()
                 },
@@ -250,172 +275,289 @@ fun CategorySelectorSection(
                     isSearching = true
                     searchQuery = ""
                 } else {
-                    expanded = false
-                    isSearching = false
-                    searchQuery = ""
+                    confirmAndClose()
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            OutlinedTextField(
-                value = if (isSearching) searchQuery else joinedDisplay,
-                onValueChange = { text ->
-                    isSearching = true
-                    searchQuery = text
-                    limitWarning = null
-                    if (!expanded) expanded = true
-                },
-                label = { Text(strings.categoryLabel) },
-                placeholder = {
-                    Text(
-                        if (joinedDisplay.isNotBlank()) joinedDisplay
-                        else strings.multiCategoryHint
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Words,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        val firstMatch = filteredCategories.firstOrNull()
-                        if (firstMatch != null) {
-                            val (next, ok) = toggleCategorySelection(selectedCategories, firstMatch)
-                            if (ok) {
-                                onUpdateSelectedCategories(next)
-                                limitWarning = null
-                            } else {
-                                limitWarning = "Max 50 characters allowed for combined categories."
-                            }
-                        }
-                        expanded = false
-                        isSearching = false
-                        searchQuery = ""
-                        focusManager.clearFocus()
-                    }
-                ),
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isSearching && searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    searchQuery = ""
-                                    if (!expanded) expanded = true
-                                },
-                                modifier = Modifier.testTag("clear_category_search_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (expanded) {
-                            TextButton(
-                                onClick = {
-                                    expanded = false
-                                    isSearching = false
-                                    searchQuery = ""
-                                    focusManager.clearFocus()
-                                },
-                                modifier = Modifier.testTag("category_done_button")
-                            ) {
-                                Text(strings.doneLabel, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-                    }
-                },
-                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            val fieldShape = RoundedCornerShape(12.dp)
+            val borderColor = if (expanded) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+            val displayValue = if (isSearching) searchQuery else joinedDisplay
+            val placeholderText = if (joinedDisplay.isNotBlank()) joinedDisplay else strings.multiCategoryHint
+
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = fieldShape,
+                border = BorderStroke(if (expanded) 1.5.dp else 1.dp, borderColor),
                 modifier = Modifier
                     .menuAnchor(MenuAnchorType.PrimaryEditable, enabled = true)
                     .fillMaxWidth()
-                    .testTag("category_dropdown_input")
-            )
+                    .height(46.dp)
+                    .clip(fieldShape)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 12.dp, end = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        BasicTextField(
+                            value = displayValue,
+                            onValueChange = { text ->
+                                isSearching = true
+                                searchQuery = text
+                                limitWarning = null
+                                if (!expanded) expanded = true
+                            },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val firstMatch = filteredCategories.firstOrNull()
+                                    if (firstMatch != null) {
+                                        val (next, ok) = toggleCategorySelection(selectedCategories, firstMatch)
+                                        if (ok) {
+                                            onUpdateSelectedCategories(next)
+                                            limitWarning = null
+                                        } else {
+                                            limitWarning = "Max 50 characters allowed for combined categories."
+                                        }
+                                    }
+                                    confirmAndClose()
+                                }
+                            ),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (displayValue.isEmpty()) {
+                                        Text(
+                                            text = placeholderText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
+                                .onFocusChanged { state ->
+                                    if (state.isFocused && !expanded) {
+                                        expanded = true
+                                        isSearching = true
+                                        searchQuery = ""
+                                    }
+                                }
+                                .testTag("category_dropdown_input")
+                        )
+                    }
+                    if (isSearching && searchQuery.isNotEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = {
+                                        searchQuery = ""
+                                        if (!expanded) expanded = true
+                                    }
+                                )
+                                .testTag("clear_category_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClick = {
+                                    if (expanded) {
+                                        confirmAndClose()
+                                    } else {
+                                        expanded = true
+                                        isSearching = true
+                                        searchQuery = ""
+                                        searchFocusRequester.requestFocus()
+                                    }
+                                }
+                            )
+                            .testTag("category_dropdown_toggle_button")
+                    ) {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                    }
+                }
+            }
 
             ExposedDropdownMenu(
                 expanded = expanded,
-                onDismissRequest = {
-                    expanded = false
-                    isSearching = false
-                    searchQuery = ""
-                    focusManager.clearFocus()
-                },
-                modifier = Modifier.height(260.dp)
+                onDismissRequest = confirmAndClose,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                DropdownMenuItem(
-                    text = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.multiCategoryHint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        if (selectedCategories.isNotEmpty()) {
                             Text(
-                                text = strings.multiCategoryHint,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = strings.doneLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                text = "${selectedCategories.size} ${strings.selectedCountSuffix}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                    },
-                    onClick = {
-                        expanded = false
-                        isSearching = false
-                        searchQuery = ""
-                        focusManager.clearFocus()
                     }
-                )
-                HorizontalDivider()
-                if (filteredCategories.isEmpty()) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "No matching category",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        enabled = false,
-                        onClick = {}
-                    )
-                } else {
-                    filteredCategories.forEach { cat ->
-                        val isSelected = selectedCategories.any { it.equals(cat, ignoreCase = true) }
-                        DropdownMenuItem(
-                            text = {
+                    HorizontalDivider()
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 176.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        if (filteredCategories.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                            ) {
                                 Text(
-                                    text = cat,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    text = "No matching category",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            },
-                            trailingIcon = if (isSelected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
+                            }
+                        } else {
+                            filteredCategories.forEach { cat ->
+                                val isSelected = selectedCategories.any { it.equals(cat, ignoreCase = true) }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .background(
+                                            if (isSelected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        )
+                                        .clickable(
+                                            role = Role.Checkbox,
+                                            onClick = {
+                                                val (next, ok) = toggleCategorySelection(selectedCategories, cat)
+                                                if (ok) {
+                                                    onUpdateSelectedCategories(next)
+                                                    limitWarning = null
+                                                } else {
+                                                    limitWarning = "Max 50 characters allowed for combined categories."
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .testTag("category_chip_${cat.lowercase().replace(" ", "_")}")
+                                ) {
+                                    Text(
+                                        text = cat,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
                                     )
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
-                            } else null,
-                            onClick = {
-                                val (next, ok) = toggleCategorySelection(selectedCategories, cat)
-                                if (ok) {
-                                    onUpdateSelectedCategories(next)
-                                    limitWarning = null
-                                } else {
-                                    limitWarning = "Max 50 characters allowed for combined categories."
-                                }
-                            },
-                            modifier = Modifier.testTag("category_chip_${cat.lowercase().replace(" ", "_")}")
-                        )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Button(
+                            onClick = confirmAndClose,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("category_ok_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.okLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
                     }
                 }
             }
@@ -443,7 +585,9 @@ fun CategorySelectorSection(
                                 modifier = Modifier.size(InputChipDefaults.AvatarSize)
                             )
                         },
-                        modifier = Modifier.testTag("selected_category_pill_${cat.lowercase().replace(" ", "_")}")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("selected_category_pill_${cat.lowercase().replace(" ", "_")}")
                     )
                 }
             }

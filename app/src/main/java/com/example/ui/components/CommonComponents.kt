@@ -64,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +80,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -161,8 +163,9 @@ fun DatePickerField(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(14.dp))
-            .clickable { showPicker = true }
+            .clickable(role = Role.Button) { showPicker = true }
             .testTag(testTag)
     ) {
         Row(
@@ -297,7 +300,9 @@ fun BankSelectorStrip(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onAddNewBank() }
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button) { onAddNewBank() }
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -339,8 +344,9 @@ fun BankSelectorStrip(
                             ),
                             modifier = Modifier
                                 .width(156.dp)
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable { onSelectBank(summary.bank) }
+                                .clickable(role = Role.Button) { onSelectBank(summary.bank) }
                                 .testTag("select_bank_${summary.bank.id}")
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -460,24 +466,34 @@ fun AddEditBankDialog(
             )
 
             Text("Card Accent", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 colorKeys.forEach { key ->
                     val (color, _) = bankAccentColors(key)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(34.dp)
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
-                            .background(color)
-                            .clickable { selectedColor = key }
+                            .clickable(role = Role.RadioButton) { selectedColor = key }
                     ) {
-                        if (selectedColor == key) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = key,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                        ) {
+                            if (selectedColor == key) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = key,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

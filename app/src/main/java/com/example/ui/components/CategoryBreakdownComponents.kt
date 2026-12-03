@@ -95,10 +95,11 @@ fun OutflowCategoryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
             .fastCardSurface(surfaceColor, borderColor, metrics.corner16, metrics.stroke1)
             .clickable(
                 interactionSource = null,
-                indication = null,
+                indication = InstantPressIndication,
                 role = Role.Button,
                 onClick = onClick
             )

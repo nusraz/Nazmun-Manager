@@ -38,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -400,6 +402,8 @@ fun DashboardScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(12.dp))
                         .fastRoundedBg(
                             if (hasSheetsConfigured) incomeBadgeBg else MaterialTheme.colorScheme.surfaceVariant,
                             cornerRadiusDp = 12.dp
@@ -410,7 +414,7 @@ fun DashboardScreen(
                             role = Role.Button,
                             onClick = onOpenSheetsDialog
                         )
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("dashboard_sheets_button")
                 ) {
                     Icon(
@@ -563,10 +567,11 @@ fun DashboardScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner16, cardMetrics.stroke1)
                         .clickable(
                             interactionSource = null,
-                            indication = null,
+                            indication = InstantPressIndication,
                             role = Role.Button,
                             onClick = {
                                 editingBank = null
@@ -675,10 +680,11 @@ fun DashboardScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
                 .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner20, cardMetrics.stroke1)
                 .clickable(
                     interactionSource = null,
-                    indication = null,
+                    indication = InstantPressIndication,
                     role = Role.Button,
                     onClick = onOpenMeals
                 )
@@ -856,6 +862,7 @@ private fun BankAccountCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .width(204.dp)
+            .clip(RoundedCornerShape(20.dp))
             .drawBehind {
                 drawRoundRect(brush = brush, cornerRadius = metrics.corner20)
                 drawCircle(
@@ -866,7 +873,7 @@ private fun BankAccountCard(
             }
             .clickable(
                 interactionSource = null,
-                indication = null,
+                indication = InstantPressIndication,
                 role = Role.Button,
                 onClick = onClick
             )

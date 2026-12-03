@@ -171,6 +171,7 @@ fun AppNavigationDrawerContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(role = Role.Switch) { onToggleDarkTheme(!isDarkTheme) }
                         .testTag("nav_menu_theme_card")
@@ -244,6 +245,7 @@ fun AppNavigationDrawerContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(role = Role.Button) { showLanguageDialog = true }
                         .testTag("nav_menu_language_button")
@@ -310,6 +312,7 @@ fun AppNavigationDrawerContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(role = Role.Button) {
                             onCloseDrawer()
@@ -364,6 +367,7 @@ fun AppNavigationDrawerContent(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable(role = Role.Button) {
                             onCloseDrawer()
@@ -564,6 +568,7 @@ fun LanguagePickerDialog(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(role = Role.RadioButton) { onSelectLanguage(lang) }
                         .testTag("language_option_${lang.code}")

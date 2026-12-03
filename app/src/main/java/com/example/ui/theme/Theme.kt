@@ -5,8 +5,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -90,7 +88,7 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HisabKhataTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -108,7 +106,6 @@ fun HisabKhataTheme(
     ) {
         CompositionLocalProvider(
             LocalIndication provides InstantPressIndication,
-            LocalRippleConfiguration provides null,
             LocalOverscrollConfiguration provides null,
             LocalAppTextMeasurer provides sharedTextMeasurer,
             LocalIsDarkTheme provides darkTheme,

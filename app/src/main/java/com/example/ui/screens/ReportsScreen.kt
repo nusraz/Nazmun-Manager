@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -71,6 +72,7 @@ import com.example.ui.components.DatePickerField
 import com.example.ui.components.DateRangeSelectorSection
 import com.example.ui.components.EmptyStatementCard
 import com.example.ui.components.FastText
+import com.example.ui.components.InstantPressIndication
 import com.example.ui.components.InstantSegmentedBar
 import com.example.ui.components.MonthSelectorBar
 import com.example.ui.components.OutflowCategoryCard
@@ -976,10 +978,11 @@ fun ReportsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
                                 .clickable(
                                     interactionSource = null,
-                                    indication = null,
+                                    indication = InstantPressIndication,
                                     role = Role.Button,
                                     onClick = {
                                         val exportTx = when (categoryFilter) {
@@ -1023,10 +1026,11 @@ fun ReportsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
                                 .clickable(
                                     interactionSource = null,
-                                    indication = null,
+                                    indication = InstantPressIndication,
                                     role = Role.Button,
                                     onClick = {
                                         val exportTx = when (categoryFilter) {
@@ -1078,10 +1082,11 @@ fun ReportsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .fastCardSurface(surfaceColor, borderColor, cardMetrics.corner14, cardMetrics.stroke1)
                             .clickable(
                                 interactionSource = null,
-                                indication = null,
+                                indication = InstantPressIndication,
                                 role = Role.Button,
                                 onClick = onOpenSheetsDialog
                             )
@@ -1257,10 +1262,11 @@ private fun ReportViewMoreButton(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .fastCardSurface(bg, border, cornerRadius, stroke)
             .clickable(
                 interactionSource = null,
-                indication = null,
+                indication = InstantPressIndication,
                 role = Role.Button,
                 onClick = onClick
             )

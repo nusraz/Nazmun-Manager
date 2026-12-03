@@ -44,6 +44,7 @@ data class AppStrings(
     val closeLabel: String = "Close",
     val cancelLabel: String = "Cancel",
     val doneLabel: String = "Done",
+    val okLabel: String = "OK",
     val saveLabel: String = "Save",
     val updateLabel: String = "Update",
     val createLabel: String = "Create",

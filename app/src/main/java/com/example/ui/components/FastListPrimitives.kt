@@ -131,7 +131,7 @@ private class InstantPressNode(
     }
 
     private companion object {
-        val PressHighlightColor = Color(0x18888888)
+        val PressHighlightColor = Color(0x2E808080)
     }
 }
 

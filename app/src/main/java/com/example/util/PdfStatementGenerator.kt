@@ -50,6 +50,11 @@ object PdfStatementGenerator {
     ): File {
         val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
         val outFile = File(reportsDir, suggestedFileName(statement))
+        reportsDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name != outFile.name) {
+                file.delete()
+            }
+        }
         FileOutputStream(outFile).use { fos ->
             writePdfToStream(statement, fos)
         }
