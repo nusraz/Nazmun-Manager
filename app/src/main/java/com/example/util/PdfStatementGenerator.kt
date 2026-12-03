@@ -501,14 +501,15 @@ object PdfStatementGenerator {
                         )
 
                         // Row 2 KPIs
+                        val loanKpiColor = if (statement.availableLoanAmount >= 0) BRAND_EMERALD else EXPENSE_RED
                         if (statement.categoryFilter == ReportCategoryFilter.ENTRIES) {
                             drawKpiCell(c, 0, midY, colW, "INTER TRANSFERS", StatementBuilder.formatPdfAmount(statement.totalTransfers), BRAND_EMERALD_DARK)
-                            drawKpiCell(c, 1, midY, colW, "WITH OPENING/PRIOR", StatementBuilder.formatPdfAmount(statement.closingPeriodBalance), if (statement.closingPeriodBalance >= 0) INCOME_GREEN else EXPENSE_RED)
+                            drawKpiCell(c, 1, midY, colW, "AVAILABLE LOAN", StatementBuilder.formatPdfAmount(statement.availableLoanAmount), loanKpiColor)
                             drawKpiCell(c, 2, midY, colW, "LEDGER ENTRIES", "${statement.ledgerRows.size} items", INK_PRIMARY)
                             drawKpiCell(c, 3, midY, colW, "AVAILABLE BALANCE", StatementBuilder.formatPdfAmount(statement.totalBankBalance), BRAND_EMERALD)
                         } else {
                             drawKpiCell(c, 0, midY, colW, "INTER TRANSFERS", StatementBuilder.formatPdfAmount(statement.totalTransfers), BRAND_EMERALD_DARK)
-                            drawKpiCell(c, 1, midY, colW, "CLOSING BALANCE", StatementBuilder.formatPdfAmount(statement.closingPeriodBalance), if (statement.closingPeriodBalance >= 0) INCOME_GREEN else EXPENSE_RED)
+                            drawKpiCell(c, 1, midY, colW, "AVAILABLE LOAN", StatementBuilder.formatPdfAmount(statement.availableLoanAmount), loanKpiColor)
                             drawKpiCell(
                                 c,
                                 2,

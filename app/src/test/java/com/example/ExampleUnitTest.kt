@@ -1105,4 +1105,53 @@ class ExampleUnitTest {
         val pdfTransfers = StatementBuilder.pdfChronologicalTransferRows(statement)
         assertEquals(listOf("tr_early", "tr_late"), pdfTransfers.map { it.id })
     }
+
+    @Test
+    fun statementBuilder_availableLoanAmountSumsAllMonthsAcrossIncomeAndExpense() {
+        val bank = BankAccount(id = "b1", name = "Main", openingBalance = 0.0)
+        val octDay = DateUtils.calendarToEpochDay(2026, 9, 5)
+        val novDay = DateUtils.calendarToEpochDay(2026, 10, 12)
+        val decDay = DateUtils.calendarToEpochDay(2026, 11, 3)
+
+        val allTxs = listOf(
+            FinanceTransaction(id = "oct_inc", type = TransactionType.INCOME.name, amount = 5000.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = octDay, yearMonth = "2026-10", year = 2026L),
+            FinanceTransaction(id = "nov_inc", type = TransactionType.INCOME.name, amount = 3000.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = novDay, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "nov_exp", type = TransactionType.EXPENSE.name, amount = 1500.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = novDay, yearMonth = "2026-11", year = 2026L),
+            FinanceTransaction(id = "dec_exp", type = TransactionType.EXPENSE.name, amount = 2500.0, category = "Loan", bankId = bank.id, bankName = bank.name, dateEpochDay = decDay, yearMonth = "2026-12", year = 2026L),
+            FinanceTransaction(id = "dec_food", type = TransactionType.EXPENSE.name, amount = 400.0, category = "Food", bankId = bank.id, bankName = bank.name, dateEpochDay = decDay, yearMonth = "2026-12", year = 2026L)
+        )
+        val decOnlyTxs = allTxs.filter { it.yearMonth == "2026-12" }
+        val bundle = LedgerDataBundle(banks = listOf(bank), transactions = allTxs)
+
+        val decAllStatement = StatementBuilder.build(
+            periodMode = ReportPeriodMode.MONTH,
+            periodTitle = "December 2026",
+            accountHolder = "Nazmun",
+            transactions = decOnlyTxs,
+            bajar = emptyList(),
+            meals = emptyList(),
+            bankSummaries = bundle.bankSummaries,
+            categoryFilter = com.example.model.ReportCategoryFilter.ALL,
+            allTransactions = allTxs
+        )
+
+        // Period loan values stay scoped to December, while availableLoanAmount sums ALL months
+        assertEquals(0.0, decAllStatement.loanIncome, 0.01)
+        assertEquals(2500.0, decAllStatement.loanExpense, 0.01)
+        assertEquals(8000.0, decAllStatement.allTimeLoanIncome, 0.01)
+        assertEquals(4000.0, decAllStatement.allTimeLoanExpense, 0.01)
+        assertEquals(4000.0, decAllStatement.availableLoanAmount, 0.01)
+
+        val decLoanFilter = StatementBuilder.applyCategoryFilter(
+            decAllStatement,
+            com.example.model.ReportCategoryFilter.LOAN
+        )
+        assertEquals(4000.0, decLoanFilter.availableLoanAmount, 0.01)
+
+        val decExpenseFilter = StatementBuilder.applyCategoryFilter(
+            decAllStatement,
+            com.example.model.ReportCategoryFilter.KHOROCH
+        )
+        assertEquals(4000.0, decExpenseFilter.availableLoanAmount, 0.01)
+    }
 }

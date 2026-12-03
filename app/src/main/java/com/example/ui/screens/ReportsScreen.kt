@@ -594,6 +594,13 @@ fun ReportsScreen(
                                 if (statement.availableLoanAmount >= 0) primaryColor else expenseColor,
                                 mutedColor
                             )
+                            if (statement.allTimeLoanIncome != 0.0 || statement.allTimeLoanExpense != 0.0) {
+                                FastText(
+                                    text = "+${DateUtils.formatMoney(statement.allTimeLoanIncome)}  −  ${DateUtils.formatMoney(statement.allTimeLoanExpense)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = mutedColor
+                                )
+                            }
                         }
                         ReportCategoryFilter.INCOME -> {
                             ReportMetricLine(strings.totalIncome, statement.formattedIncome, incomeColor, mutedColor)
@@ -616,10 +623,34 @@ fun ReportsScreen(
                                 expenseColor,
                                 mutedColor
                             )
+                            if (statement.allTimeLoanIncome != 0.0 || statement.allTimeLoanExpense != 0.0) {
+                                ReportMetricLine(
+                                    strings.availableLoanAmount,
+                                    statement.formattedAvailableLoanAmount,
+                                    if (statement.availableLoanAmount >= 0) primaryColor else expenseColor,
+                                    mutedColor
+                                )
+                            }
                         }
                         ReportCategoryFilter.LOAN -> {
                             ReportMetricLine("Loan ${strings.filterIncome}", statement.formattedIncome, incomeColor, mutedColor)
                             ReportMetricLine("Loan ${strings.filterExpenses}", statement.formattedGeneralExpense, expenseColor, mutedColor)
+                            if (statement.allTimeLoanIncome != statement.totalIncome ||
+                                statement.allTimeLoanExpense != statement.totalGeneralExpense
+                            ) {
+                                ReportMetricLine(
+                                    "All-Months Loan ${strings.filterIncome}",
+                                    DateUtils.formatMoney(statement.allTimeLoanIncome),
+                                    incomeColor,
+                                    mutedColor
+                                )
+                                ReportMetricLine(
+                                    "All-Months Loan ${strings.filterExpenses}",
+                                    DateUtils.formatMoney(statement.allTimeLoanExpense),
+                                    expenseColor,
+                                    mutedColor
+                                )
+                            }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             ReportMetricLine(
                                 strings.availableLoanAmount,
@@ -1061,7 +1092,8 @@ fun ReportsScreen(
                                             transactions = exportTx,
                                             meals = exportMeals,
                                             bajar = exportBajar,
-                                            transfers = exportTransfers
+                                            transfers = exportTransfers,
+                                            availableLoanAmount = statement.availableLoanAmount
                                         )
                                         ReportExporter.shareTextReport(context, periodTitle, summary)
                                     }

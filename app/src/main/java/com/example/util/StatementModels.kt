@@ -108,7 +108,9 @@ data class FinancialStatementData(
     val loanRows: List<StatementLedgerRow> = emptyList(),
     val loanIncome: Double = 0.0,
     val loanExpense: Double = 0.0,
-    val availableLoanAmount: Double = loanIncome - loanExpense,
+    val allTimeLoanIncome: Double = loanIncome,
+    val allTimeLoanExpense: Double = loanExpense,
+    val availableLoanAmount: Double = allTimeLoanIncome - allTimeLoanExpense,
     val transfers: List<TransferLog> = emptyList(),
     val transferRows: List<StatementTransferRow> = emptyList(),
     val totalTransfers: Double = 0.0,
@@ -378,7 +380,19 @@ object StatementBuilder {
                 runningNetLabel = "Net: ${DateUtils.formatMoney(loanRunning, showSign = true)}"
             )
         }.asReversed()
-        val availableLoanAmount = loanIncome - loanExpense
+
+        var allTimeLoanIncome = 0.0
+        var allTimeLoanExpense = 0.0
+        allTransactions.forEach { tx ->
+            if (isLoanCategory(tx.category)) {
+                if (tx.type == TransactionType.INCOME.name) {
+                    allTimeLoanIncome += tx.amount
+                } else {
+                    allTimeLoanExpense += tx.amount
+                }
+            }
+        }
+        val availableLoanAmount = allTimeLoanIncome - allTimeLoanExpense
 
         val activeBankIds = bankSummaries.map { it.bank.id }.toSet()
         val totalBankOpeningBalance = bankSummaries.sumOf { it.bank.openingBalance }
@@ -451,6 +465,8 @@ object StatementBuilder {
             loanRows = loanRows,
             loanIncome = loanIncome,
             loanExpense = loanExpense,
+            allTimeLoanIncome = allTimeLoanIncome,
+            allTimeLoanExpense = allTimeLoanExpense,
             availableLoanAmount = availableLoanAmount,
             transfers = sortedTransfers,
             transferRows = transferRows,
@@ -652,9 +668,12 @@ object StatementBuilder {
         }
     }
 
+    private fun isLoanCategory(category: String): Boolean =
+        category.contains("loan", ignoreCase = true)
+
     private fun isLoanRow(row: StatementLedgerRow): Boolean {
         return row.kind != StatementEntryKind.BAJAR &&
-            row.particulars.contains("loan", ignoreCase = true)
+            isLoanCategory(row.particulars)
     }
 
     fun pdfChronologicalLedgerRows(statement: FinancialStatementData): List<StatementLedgerRow> =
