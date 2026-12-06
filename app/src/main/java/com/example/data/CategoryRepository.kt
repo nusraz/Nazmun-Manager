@@ -60,6 +60,25 @@ class CategoryRepository(context: Context) {
         return safeName
     }
 
+    suspend fun mergeCustomCategories(categories: Collection<String>): Int {
+        val cleaned = categories.mapNotNull { raw ->
+            raw.trim().replace(",", " ").trim().take(24).takeIf { it.isNotEmpty() }
+        }.distinct()
+        if (cleaned.isEmpty()) return 0
+        var addedCount = 0
+        appContext.categoryDataStore.edit { prefs ->
+            val existing = (prefs[KEY_CUSTOM_ALL] ?: emptySet()) +
+                (prefs[KEY_CUSTOM_INCOME] ?: emptySet()) +
+                (prefs[KEY_CUSTOM_EXPENSE] ?: emptySet())
+            val toAdd = cleaned.filter { it !in existing }
+            addedCount = toAdd.size
+            if (toAdd.isNotEmpty()) {
+                prefs[KEY_CUSTOM_ALL] = existing + toAdd
+            }
+        }
+        return addedCount
+    }
+
     suspend fun removeCustomCategory(category: String) {
         appContext.categoryDataStore.edit { prefs ->
             prefs[KEY_CUSTOM_ALL] = (prefs[KEY_CUSTOM_ALL] ?: emptySet()) - category

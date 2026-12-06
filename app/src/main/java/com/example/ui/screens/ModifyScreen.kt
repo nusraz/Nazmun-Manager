@@ -60,6 +60,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -257,6 +260,30 @@ private data class IndexedModifiableRow(
     val searchText: String,
 )
 
+private fun appendFixed2(sb: StringBuilder, absVal: Double) {
+    if (absVal > 9_000_000_000_000.0) {
+        sb.append(String.format(java.util.Locale.US, "%.2f", absVal))
+        return
+    }
+    val scaled = kotlin.math.round(absVal * 100.0).toLong()
+    val whole = scaled / 100L
+    val frac = (scaled % 100L).toInt()
+    sb.append(whole).append('.')
+    if (frac < 10) sb.append('0')
+    sb.append(frac)
+}
+
+private fun appendFixed1(sb: StringBuilder, absVal: Double) {
+    if (absVal > 90_000_000_000_000.0) {
+        sb.append(String.format(java.util.Locale.US, "%.1f", absVal))
+        return
+    }
+    val scaled = kotlin.math.round(absVal * 10.0).toLong()
+    val whole = scaled / 10L
+    val frac = (scaled % 10L).toInt()
+    sb.append(whole).append('.').append(frac)
+}
+
 internal fun formatSearchNumericTokens(vararg numbers: Double): String {
     if (numbers.isEmpty()) return ""
     val sb = StringBuilder(64)
@@ -265,13 +292,14 @@ internal fun formatSearchNumericTokens(vararg numbers: Double): String {
         val absVal = kotlin.math.abs(n)
         val rounded = kotlin.math.round(absVal)
         if (kotlin.math.abs(absVal - rounded) < 1e-6) {
-            val whole = rounded.toLong().toString()
-            sb.append(' ').append(whole)
+            sb.append(' ').append(rounded.toLong())
         } else {
-            sb.append(' ').append(absVal.toString())
+            sb.append(' ').append(absVal)
         }
-        sb.append(' ').append(String.format(java.util.Locale.US, "%.2f", absVal))
-        sb.append(' ').append(String.format(java.util.Locale.US, "%.1f", absVal))
+        sb.append(' ')
+        appendFixed2(sb, absVal)
+        sb.append(' ')
+        appendFixed1(sb, absVal)
         sb.append(' ').append(DateUtils.formatGroupedNumber(absVal, 0).lowercase())
         sb.append(' ').append(DateUtils.formatGroupedNumber(absVal, 2).lowercase())
         sb.append(' ').append(DateUtils.formatMoney(n).lowercase())
@@ -306,21 +334,37 @@ private fun normalizeSearchDigits(input: String): String {
     }
 }
 
+private fun normalizeCompactQuery(rawNormalizedQuery: String): String {
+    var minusTrimDone = false
+    return buildString(rawNormalizedQuery.length) {
+        for (ch in rawNormalizedQuery) {
+            if (ch != ',' && ch != ' ' && ch != '+' &&
+                ch != '৳' && ch != '$' && ch != '£' && ch != '€' && ch != '₹' && ch != '¥'
+            ) {
+                if (!minusTrimDone && ch == '-') continue
+                minusTrimDone = true
+                append(ch)
+            }
+        }
+    }
+}
+
+private fun matchesNormalizedTarget(
+    normalizedTarget: String,
+    rawNormalizedQuery: String,
+    compactQuery: String,
+): Boolean {
+    if (rawNormalizedQuery.isEmpty()) return true
+    if (normalizedTarget.contains(rawNormalizedQuery)) return true
+    return compactQuery.isNotEmpty() && normalizedTarget.contains(compactQuery)
+}
+
 internal fun matchesModifySearch(searchText: String, query: String): Boolean {
     val rawQ = normalizeSearchDigits(query.trim().lowercase())
     if (rawQ.isEmpty()) return true
     val normalizedTarget = normalizeSearchDigits(searchText)
-    if (normalizedTarget.contains(rawQ)) return true
-    val compactQ = buildString(rawQ.length) {
-        for (ch in rawQ) {
-            if (ch != ',' && ch != ' ' && ch != '+' &&
-                ch != '৳' && ch != '$' && ch != '£' && ch != '€' && ch != '₹' && ch != '¥'
-            ) {
-                append(ch)
-            }
-        }
-    }.trimStart('-')
-    return compactQ.isNotEmpty() && normalizedTarget.contains(compactQ)
+    val compactQ = normalizeCompactQuery(rawQ)
+    return matchesNormalizedTarget(normalizedTarget, rawQ, compactQ)
 }
 
 private fun buildIndexedModifiableRows(
@@ -361,7 +405,7 @@ private fun buildIndexedModifiableRows(
                     deleteLabel = "Bank ${bs.bank.name}"
                 ),
                 filterCategory = ModifyFilter.BANKS,
-                searchText = bankSearch
+                searchText = normalizeSearchDigits(bankSearch)
             )
         )
     }
@@ -396,7 +440,7 @@ private fun buildIndexedModifiableRows(
                     deleteLabel = "${tx.category} ($money)"
                 ),
                 filterCategory = cat,
-                searchText = text
+                searchText = normalizeSearchDigits(text)
             )
         )
     }
@@ -424,7 +468,7 @@ private fun buildIndexedModifiableRows(
                     deleteLabel = "Meal on $displayDate"
                 ),
                 filterCategory = ModifyFilter.MEAL,
-                searchText = text
+                searchText = normalizeSearchDigits(text)
             )
         )
     }
@@ -456,7 +500,7 @@ private fun buildIndexedModifiableRows(
                     deleteLabel = "${b.itemTitle} ($money)"
                 ),
                 filterCategory = ModifyFilter.BAJAR,
-                searchText = text
+                searchText = normalizeSearchDigits(text)
             )
         )
     }
@@ -488,7 +532,7 @@ private fun buildIndexedModifiableRows(
                     deleteLabel = "${strings.interTransfer} $money"
                 ),
                 filterCategory = ModifyFilter.TRANSFERS,
-                searchText = text
+                searchText = normalizeSearchDigits(text)
             )
         )
     }
@@ -505,11 +549,12 @@ private fun filterIndexedRows(
     activeFilter: ModifyFilter,
     searchQuery: String,
 ): List<ModifiableRow> {
-    val q = searchQuery.trim()
+    val rawQ = normalizeSearchDigits(searchQuery.trim().lowercase())
+    val compactQ = if (rawQ.isEmpty()) "" else normalizeCompactQuery(rawQ)
     val out = ArrayList<ModifiableRow>(indexed.size)
     for (entry in indexed) {
         if (activeFilter != ModifyFilter.ALL && entry.filterCategory != activeFilter) continue
-        if (q.isEmpty() || matchesModifySearch(entry.searchText, q)) {
+        if (rawQ.isEmpty() || matchesNormalizedTarget(entry.searchText, rawQ, compactQ)) {
             out.add(entry.row)
         }
     }
@@ -536,8 +581,8 @@ fun ModifyScreen(
     onUpdateTransfer: (String, BankAccount?, BankAccount?, Double, String?, Long) -> Unit,
     onDeleteTransfer: (String) -> Unit,
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf(ModifyFilter.ALL) }
+    val searchQueryState = remember { mutableStateOf("") }
+    val activeFilterState = remember { mutableStateOf(ModifyFilter.ALL) }
 
     var editingTx by remember { mutableStateOf<FinanceTransaction?>(null) }
     var editingMeal by remember { mutableStateOf<MealLog?>(null) }
@@ -552,13 +597,14 @@ fun ModifyScreen(
     val isDark = LocalIsDarkTheme.current
     val strings = rememberAppStrings()
     val indexedRows = remember(bundle, currentLanguage, strings) { buildIndexedModifiableRows(bundle, strings) }
-    val rows = remember(indexedRows, activeFilter, searchQuery) {
-        filterIndexedRows(indexedRows, activeFilter, searchQuery)
+    val rowsState = remember(indexedRows) {
+        derivedStateOf {
+            filterIndexedRows(indexedRows, activeFilterState.value, searchQueryState.value)
+        }
     }
     val listState = rememberLazyListState()
     val smoothScroll = rememberSmoothScrollConnection(listState)
     val silkyFling = rememberSilkyFlingBehavior(smoothScroll)
-    val filterScrollState = rememberScrollState()
     val onEditRow = remember {
         { row: ModifiableRow ->
             when (row) {
@@ -615,257 +661,94 @@ fun ModifyScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-        // Pinned compact header, search & filter strip so LazyColumn never disposes OutlinedTextField during scroll
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FastText(
-                    text = strings.modifyTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = titleColor,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                )
-                FastText(
-                    text = "${rows.size} items",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = mutedColor
-                )
-            }
-
-            val searchFocusRequester = remember { FocusRequester() }
-            val focusManager = LocalFocusManager.current
-            val keyboardController = LocalSoftwareKeyboardController.current
-            val searchShape = RoundedCornerShape(12.dp)
-            Surface(
-                color = surfaceColor,
-                shape = searchShape,
-                border = BorderStroke(1.dp, borderColor),
+            // Pinned compact header, search & filter strip so LazyColumn never disposes BasicTextField during scroll
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(46.dp)
-                    .clip(searchShape)
-                    .clickable(
-                        interactionSource = null,
-                        indication = null,
-                        onClick = { searchFocusRequester.requestFocus() }
-                    )
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 12.dp, end = 4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = mutedColor,
-                        modifier = Modifier.size(18.dp)
+                    FastText(
+                        text = strings.modifyTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = titleColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = titleColor
-                            ),
-                            cursorBrush = SolidColor(primaryColor),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    keyboardController?.hide()
-                                    focusManager.clearFocus()
-                                }
-                            ),
-                            decorationBox = { innerTextField ->
-                                Box(
-                                    contentAlignment = Alignment.CenterStart,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text(
-                                            text = strings.searchPlaceholder,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = mutedColor,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(searchFocusRequester)
-                                .testTag("modify_search_input")
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = { searchQuery = "" }
-                                )
-                                .testTag("modify_search_clear_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear search",
-                                tint = mutedColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    ModifyItemCountLabel(
+                        rowsState = rowsState,
+                        mutedColor = mutedColor
+                    )
                 }
+
+                ModifySearchBar(
+                    searchQueryState = searchQueryState,
+                    placeholder = strings.searchPlaceholder,
+                    surfaceColor = surfaceColor,
+                    borderColor = borderColor,
+                    titleColor = titleColor,
+                    mutedColor = mutedColor,
+                    primaryColor = primaryColor
+                )
+
+                ModifyFilterStrip(
+                    activeFilterState = activeFilterState,
+                    strings = strings,
+                    silkyFling = silkyFling
+                )
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(filterScrollState, flingBehavior = silkyFling)
-            ) {
-                ModifyFilter.entries.forEach { filter ->
-                    InstantChoiceChip(
-                        selected = activeFilter == filter,
-                        label = filter.localizedLabel(strings),
-                        onClick = { activeFilter = filter },
-                        modifier = Modifier.testTag("modify_filter_${filter.name.lowercase()}")
-                    )
-                }
-            }
-        }
-
-        LazyColumn(
-            state = listState,
-            flingBehavior = silkyFling,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .nestedScroll(smoothScroll)
-        ) {
-            if (rows.isEmpty()) {
-                item(key = "empty_state", contentType = "empty") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = surfaceColor),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("No matching records", style = MaterialTheme.typography.titleMedium)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                "Try clearing the search or choosing another filter.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = mutedColor
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(
-                    items = rows,
-                    key = { it.uniqueKey },
-                    contentType = { "mod_row" }
-                ) { row ->
-                    val rowPainter: Painter
-                    val rowTint: Color
-                    val rowBg: Color
-                    val rowFilter: ColorFilter
-                    when (row) {
-                        is ModifiableRow.TxRow -> if (TransactionType.isIncomeRaw(row.tx.type)) {
-                            rowPainter = incomePainter
-                            rowTint = incomeColor
-                            rowBg = incomeBg
-                            rowFilter = incomeColorFilter
-                        } else {
-                            rowPainter = expensePainter
-                            rowTint = expenseColor
-                            rowBg = expenseBg
-                            rowFilter = expenseColorFilter
-                        }
-                        is ModifiableRow.MealRow -> {
-                            rowPainter = mealPainter
-                            rowTint = mealColor
-                            rowBg = mealBg
-                            rowFilter = mealColorFilter
-                        }
-                        is ModifiableRow.BajarRow -> {
-                            rowPainter = bajarPainter
-                            rowTint = bajarColor
-                            rowBg = bajarBg
-                            rowFilter = bajarColorFilter
-                        }
-                        is ModifiableRow.TransferRow -> {
-                            rowPainter = transferPainter
-                            rowTint = primaryColor
-                            rowBg = transferBadgeBg
-                            rowFilter = editColorFilter
-                        }
-                        is ModifiableRow.BankRow -> {
-                            val accentKey = row.summary.bank.accentColorKey
-                            val accent = bankAccentColors(accentKey).first
-                            rowPainter = when (BankAccountType.fromRaw(row.summary.bank.accountType)) {
-                                BankAccountType.BANK -> bankPainter
-                                BankAccountType.MFS -> mfsPainter
-                                BankAccountType.CASH -> cashPainter
-                                BankAccountType.CARD -> cardPainter
-                            }
-                            rowTint = accent
-                            rowBg = accent.copy(alpha = if (isDark) 0.24f else 0.14f)
-                            rowFilter = bankColorFilters.getOrPut(accentKey) { ColorFilter.tint(accent) }
-                        }
-                    }
-                    ModifiableItemCard(
-                        row = row,
-                        metrics = cardMetrics,
-                        surfaceColor = surfaceColor,
-                        borderColor = borderColor,
-                        titleColor = titleColor,
-                        mutedColor = mutedColor,
-                        tint = rowTint,
-                        badgeBg = rowBg,
-                        iconPainter = rowPainter,
-                        iconColorFilter = rowFilter,
-                        editPainter = editPainter,
-                        deletePainter = deletePainter,
-                        editColorFilter = editColorFilter,
-                        deleteColorFilter = deleteColorFilter,
-                        editLabel = strings.editLabel,
-                        deleteLabel = strings.deleteLabel,
-                        onEdit = onEditRow,
-                        onDelete = onDeleteRow
-                    )
-                }
-            }
-        }
+            ModifyRecordLazyList(
+                rowsState = rowsState,
+                listState = listState,
+                silkyFling = silkyFling,
+                smoothScroll = smoothScroll,
+                isDark = isDark,
+                surfaceColor = surfaceColor,
+                borderColor = borderColor,
+                titleColor = titleColor,
+                mutedColor = mutedColor,
+                primaryColor = primaryColor,
+                incomeColor = incomeColor,
+                expenseColor = expenseColor,
+                bajarColor = bajarColor,
+                mealColor = mealColor,
+                incomeBg = incomeBg,
+                expenseBg = expenseBg,
+                bajarBg = bajarBg,
+                mealBg = mealBg,
+                transferBadgeBg = transferBadgeBg,
+                cardMetrics = cardMetrics,
+                incomePainter = incomePainter,
+                expensePainter = expensePainter,
+                mealPainter = mealPainter,
+                bajarPainter = bajarPainter,
+                transferPainter = transferPainter,
+                bankPainter = bankPainter,
+                mfsPainter = mfsPainter,
+                cashPainter = cashPainter,
+                cardPainter = cardPainter,
+                editPainter = editPainter,
+                deletePainter = deletePainter,
+                editColorFilter = editColorFilter,
+                deleteColorFilter = deleteColorFilter,
+                incomeColorFilter = incomeColorFilter,
+                expenseColorFilter = expenseColorFilter,
+                bajarColorFilter = bajarColorFilter,
+                mealColorFilter = mealColorFilter,
+                bankColorFilters = bankColorFilters,
+                editLabel = strings.editLabel,
+                deleteLabel = strings.deleteLabel,
+                onEditRow = onEditRow,
+                onDeleteRow = onDeleteRow,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 
@@ -981,6 +864,310 @@ fun ModifyScreen(
                 showNewBankInEditor = false
             }
         )
+    }
+}
+
+@Composable
+private fun ModifyItemCountLabel(
+    rowsState: State<List<ModifiableRow>>,
+    mutedColor: Color,
+) {
+    FastText(
+        text = "${rowsState.value.size} items",
+        style = MaterialTheme.typography.labelMedium,
+        color = mutedColor
+    )
+}
+
+@Composable
+private fun ModifySearchBar(
+    searchQueryState: MutableState<String>,
+    placeholder: String,
+    surfaceColor: Color,
+    borderColor: Color,
+    titleColor: Color,
+    mutedColor: Color,
+    primaryColor: Color,
+) {
+    val searchQuery = searchQueryState.value
+    val searchFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchShape = remember { RoundedCornerShape(12.dp) }
+    Surface(
+        color = surfaceColor,
+        shape = searchShape,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(searchShape)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                onClick = { searchFocusRequester.requestFocus() }
+            )
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = mutedColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier.weight(1f)
+            ) {
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQueryState.value = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = titleColor
+                    ),
+                    cursorBrush = SolidColor(primaryColor),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        }
+                    ),
+                    decorationBox = { innerTextField ->
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = mutedColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocusRequester)
+                        .testTag("modify_search_input")
+                )
+            }
+            if (searchQuery.isNotEmpty()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClick = { searchQueryState.value = "" }
+                        )
+                        .testTag("modify_search_clear_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        tint = mutedColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModifyFilterStrip(
+    activeFilterState: MutableState<ModifyFilter>,
+    strings: AppStrings,
+    silkyFling: androidx.compose.foundation.gestures.FlingBehavior,
+) {
+    val activeFilter = activeFilterState.value
+    val filterScrollState = rememberScrollState()
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(filterScrollState, flingBehavior = silkyFling)
+    ) {
+        ModifyFilter.entries.forEach { filter ->
+            InstantChoiceChip(
+                selected = activeFilter == filter,
+                label = filter.localizedLabel(strings),
+                onClick = { activeFilterState.value = filter },
+                modifier = Modifier.testTag("modify_filter_${filter.name.lowercase()}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModifyRecordLazyList(
+    rowsState: State<List<ModifiableRow>>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    silkyFling: androidx.compose.foundation.gestures.FlingBehavior,
+    smoothScroll: androidx.compose.ui.input.nestedscroll.NestedScrollConnection,
+    isDark: Boolean,
+    surfaceColor: Color,
+    borderColor: Color,
+    titleColor: Color,
+    mutedColor: Color,
+    primaryColor: Color,
+    incomeColor: Color,
+    expenseColor: Color,
+    bajarColor: Color,
+    mealColor: Color,
+    incomeBg: Color,
+    expenseBg: Color,
+    bajarBg: Color,
+    mealBg: Color,
+    transferBadgeBg: Color,
+    cardMetrics: FastCardMetrics,
+    incomePainter: Painter,
+    expensePainter: Painter,
+    mealPainter: Painter,
+    bajarPainter: Painter,
+    transferPainter: Painter,
+    bankPainter: Painter,
+    mfsPainter: Painter,
+    cashPainter: Painter,
+    cardPainter: Painter,
+    editPainter: Painter,
+    deletePainter: Painter,
+    editColorFilter: ColorFilter,
+    deleteColorFilter: ColorFilter,
+    incomeColorFilter: ColorFilter,
+    expenseColorFilter: ColorFilter,
+    bajarColorFilter: ColorFilter,
+    mealColorFilter: ColorFilter,
+    bankColorFilters: HashMap<String, ColorFilter>,
+    editLabel: String,
+    deleteLabel: String,
+    onEditRow: (ModifiableRow) -> Unit,
+    onDeleteRow: (ModifiableRow) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rows = rowsState.value
+    LazyColumn(
+        state = listState,
+        flingBehavior = silkyFling,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .nestedScroll(smoothScroll)
+    ) {
+        if (rows.isEmpty()) {
+            item(key = "empty_state", contentType = "empty") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = surfaceColor),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("No matching records", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "Try clearing the search or choosing another filter.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedColor
+                        )
+                    }
+                }
+            }
+        } else {
+            items(
+                items = rows,
+                key = { it.uniqueKey },
+                contentType = { "mod_row" }
+            ) { row ->
+                val rowPainter: Painter
+                val rowTint: Color
+                val rowBg: Color
+                val rowFilter: ColorFilter
+                when (row) {
+                    is ModifiableRow.TxRow -> if (TransactionType.isIncomeRaw(row.tx.type)) {
+                        rowPainter = incomePainter
+                        rowTint = incomeColor
+                        rowBg = incomeBg
+                        rowFilter = incomeColorFilter
+                    } else {
+                        rowPainter = expensePainter
+                        rowTint = expenseColor
+                        rowBg = expenseBg
+                        rowFilter = expenseColorFilter
+                    }
+                    is ModifiableRow.MealRow -> {
+                        rowPainter = mealPainter
+                        rowTint = mealColor
+                        rowBg = mealBg
+                        rowFilter = mealColorFilter
+                    }
+                    is ModifiableRow.BajarRow -> {
+                        rowPainter = bajarPainter
+                        rowTint = bajarColor
+                        rowBg = bajarBg
+                        rowFilter = bajarColorFilter
+                    }
+                    is ModifiableRow.TransferRow -> {
+                        rowPainter = transferPainter
+                        rowTint = primaryColor
+                        rowBg = transferBadgeBg
+                        rowFilter = editColorFilter
+                    }
+                    is ModifiableRow.BankRow -> {
+                        val accentKey = row.summary.bank.accentColorKey
+                        val accent = bankAccentColors(accentKey).first
+                        rowPainter = when (BankAccountType.fromRaw(row.summary.bank.accountType)) {
+                            BankAccountType.BANK -> bankPainter
+                            BankAccountType.MFS -> mfsPainter
+                            BankAccountType.CASH -> cashPainter
+                            BankAccountType.CARD -> cardPainter
+                        }
+                        rowTint = accent
+                        rowBg = accent.copy(alpha = if (isDark) 0.24f else 0.14f)
+                        rowFilter = bankColorFilters.getOrPut(accentKey) { ColorFilter.tint(accent) }
+                    }
+                }
+                ModifiableItemCard(
+                    row = row,
+                    metrics = cardMetrics,
+                    surfaceColor = surfaceColor,
+                    borderColor = borderColor,
+                    titleColor = titleColor,
+                    mutedColor = mutedColor,
+                    tint = rowTint,
+                    badgeBg = rowBg,
+                    iconPainter = rowPainter,
+                    iconColorFilter = rowFilter,
+                    editPainter = editPainter,
+                    deletePainter = deletePainter,
+                    editColorFilter = editColorFilter,
+                    deleteColorFilter = deleteColorFilter,
+                    editLabel = editLabel,
+                    deleteLabel = deleteLabel,
+                    onEdit = onEditRow,
+                    onDelete = onDeleteRow
+                )
+            }
+        }
     }
 }
 
@@ -1220,12 +1407,30 @@ private fun EditTransactionDialog(
             )
 
             val availableCategories = remember(customCategories, allTransactions, selectedCategories) {
-                val used = allTransactions
-                    .flatMap { it.category.split(",") }
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                (CategoryDefaults.DEFAULT_CATEGORIES + customCategories + used + selectedCategories)
-                    .distinctBy { it.lowercase() }
+                val seenLower = HashSet<String>(CategoryDefaults.DEFAULT_CATEGORIES.size + customCategories.size + 16)
+                val out = ArrayList<String>(CategoryDefaults.DEFAULT_CATEGORIES.size + customCategories.size + 16)
+                fun addCat(raw: String) {
+                    val trimmed = raw.trim()
+                    if (trimmed.isNotEmpty() && seenLower.add(trimmed.lowercase())) {
+                        out.add(trimmed)
+                    }
+                }
+                for (c in CategoryDefaults.DEFAULT_CATEGORIES) addCat(c)
+                for (c in customCategories) addCat(c)
+                for (tx in allTransactions) {
+                    val cat = tx.category
+                    val len = cat.length
+                    var start = 0
+                    while (start <= len) {
+                        val comma = cat.indexOf(',', start)
+                        val end = if (comma < 0) len else comma
+                        if (end > start) addCat(cat.substring(start, end))
+                        if (comma < 0) break
+                        start = comma + 1
+                    }
+                }
+                for (c in selectedCategories) addCat(c)
+                out
             }
 
             CategorySelectorSection(

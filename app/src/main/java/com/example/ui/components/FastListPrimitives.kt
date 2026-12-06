@@ -19,7 +19,6 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -57,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
@@ -66,18 +66,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BajarAmber
@@ -349,10 +355,150 @@ private fun computeAutoFitTextStyle(
     return styled.copy(fontSize = bestSp)
 }
 
+private class AutoFitLayoutCache {
+    var text: String = ""
+    var style: TextStyle? = null
+    var minFontSize: TextUnit = TextUnit.Unspecified
+    var textAlign: TextAlign = TextAlign.Start
+    var minWidthPx: Int = -1
+    var maxWidthPx: Int = -1
+    var layoutDirection: LayoutDirection = LayoutDirection.Ltr
+    var density: Density? = null
+    var allowTwoLineWrap: Boolean = false
+    var result: TextLayoutResult? = null
+}
+
+private fun measureAutoFitLayoutResult(
+    cache: AutoFitLayoutCache,
+    textMeasurer: TextMeasurer,
+    text: String,
+    style: TextStyle,
+    minFontSize: TextUnit,
+    textAlign: TextAlign,
+    minWidthPx: Int,
+    maxWidthPx: Int,
+    layoutDirection: LayoutDirection,
+    density: Density,
+    allowTwoLineWrap: Boolean,
+): TextLayoutResult {
+    val cached = cache.result
+    if (cached != null &&
+        cache.text == text &&
+        cache.style == style &&
+        cache.minFontSize == minFontSize &&
+        cache.textAlign == textAlign &&
+        cache.minWidthPx == minWidthPx &&
+        cache.maxWidthPx == maxWidthPx &&
+        cache.layoutDirection == layoutDirection &&
+        cache.density == density &&
+        cache.allowTwoLineWrap == allowTwoLineWrap
+    ) {
+        return cached
+    }
+
+    val boundedConstraints = if (maxWidthPx > 0 && maxWidthPx != Constraints.Infinity) {
+        Constraints(minWidth = minWidthPx.coerceAtMost(maxWidthPx), maxWidth = maxWidthPx)
+    } else {
+        Constraints()
+    }
+
+    val fittedStyle = computeAutoFitTextStyle(
+        textMeasurer = textMeasurer,
+        text = text,
+        style = style,
+        minFontSize = minFontSize,
+        textAlign = textAlign,
+        maxWidthPx = maxWidthPx,
+        layoutDirection = layoutDirection
+    )
+
+    val measured = if (!allowTwoLineWrap || maxWidthPx <= 0 || maxWidthPx == Constraints.Infinity || text.isEmpty()) {
+        textMeasurer.measure(
+            text = text,
+            style = fittedStyle,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            constraints = boundedConstraints,
+            layoutDirection = layoutDirection,
+            density = density
+        )
+    } else {
+        val singleCheck = textMeasurer.measure(
+            text = text,
+            style = fittedStyle,
+            maxLines = 1,
+            softWrap = false,
+            layoutDirection = layoutDirection,
+            density = density
+        )
+        if (singleCheck.didOverflowWidth || singleCheck.size.width > maxWidthPx) {
+            val wrapSize = maxOf(minFontSize.value, 10f).sp
+            val wrapStyle = fittedStyle.copy(fontSize = wrapSize, lineHeight = (wrapSize.value * 1.2f).sp)
+            textMeasurer.measure(
+                text = text,
+                style = wrapStyle,
+                maxLines = 2,
+                softWrap = true,
+                overflow = TextOverflow.Clip,
+                constraints = boundedConstraints,
+                layoutDirection = layoutDirection,
+                density = density
+            )
+        } else {
+            textMeasurer.measure(
+                text = text,
+                style = fittedStyle,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                constraints = boundedConstraints,
+                layoutDirection = layoutDirection,
+                density = density
+            )
+        }
+    }
+
+    cache.text = text
+    cache.style = style
+    cache.minFontSize = minFontSize
+    cache.textAlign = textAlign
+    cache.minWidthPx = minWidthPx
+    cache.maxWidthPx = maxWidthPx
+    cache.layoutDirection = layoutDirection
+    cache.density = density
+    cache.allowTwoLineWrap = allowTwoLineWrap
+    cache.result = measured
+    return measured
+}
+
+private fun DrawScope.drawAlignedAutoFitResult(
+    result: TextLayoutResult,
+    color: Color,
+    textAlign: TextAlign,
+    layoutDirection: LayoutDirection,
+) {
+    val extraW = (size.width - result.size.width).coerceAtLeast(0f)
+    val topLeftX = when (textAlign) {
+        TextAlign.Right -> extraW
+        TextAlign.End -> if (layoutDirection == LayoutDirection.Rtl) 0f else extraW
+        TextAlign.Left -> 0f
+        TextAlign.Start -> if (layoutDirection == LayoutDirection.Rtl) extraW else 0f
+        TextAlign.Center -> extraW * 0.5f
+        else -> 0f
+    }
+    val topLeftY = ((size.height - result.size.height) * 0.5f).coerceAtLeast(0f)
+    drawText(
+        textLayoutResult = result,
+        color = color,
+        topLeft = Offset(topLeftX, topLeftY)
+    )
+}
+
 /**
  * Single-line auto-fitting text for balance counters, KPI cards, and monetary amounts.
- * Uses [BoxWithConstraints] + [BasicText] so text updates redraw natively on the exact frame
- * even inside fixed-width balance cards.
+ * Uses single-pass [Layout] + [drawText] (zero subcomposition) so scrolling LazyColumns
+ * and balance updates remain silky smooth without SubcomposeLayout overhead.
  */
 @Composable
 fun AutoFitAmountText(
@@ -365,50 +511,45 @@ fun AutoFitAmountText(
 ) {
     val textMeasurer = LocalAppTextMeasurer.current ?: rememberTextMeasurer()
     val layoutDirection = LocalLayoutDirection.current
-    val contentAlignment = when (textAlign) {
-        TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
-        TextAlign.Center -> Alignment.Center
-        else -> Alignment.CenterStart
-    }
+    val density = LocalDensity.current
+    val cache = remember { AutoFitLayoutCache() }
 
-    BoxWithConstraints(
-        modifier = modifier,
-        contentAlignment = contentAlignment
-    ) {
-        val maxWidthPx = constraints.maxWidth
-        val fittedStyle = remember(
-            textMeasurer,
-            text,
-            style,
-            minFontSize,
-            textAlign,
-            maxWidthPx,
-            layoutDirection
-        ) {
-            computeAutoFitTextStyle(
-                textMeasurer = textMeasurer,
-                text = text,
-                style = style,
-                minFontSize = minFontSize,
-                textAlign = textAlign,
-                maxWidthPx = maxWidthPx,
-                layoutDirection = layoutDirection
-            )
-        }
-        BasicText(
+    Layout(
+        modifier = modifier
+            .semantics { this.text = AnnotatedString(text) }
+            .drawBehind {
+                val res = cache.result ?: return@drawBehind
+                drawAlignedAutoFitResult(
+                    result = res,
+                    color = color,
+                    textAlign = textAlign,
+                    layoutDirection = layoutDirection
+                )
+            }
+    ) { _, constraints ->
+        val res = measureAutoFitLayoutResult(
+            cache = cache,
+            textMeasurer = textMeasurer,
             text = text,
-            style = fittedStyle,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            color = ColorProducer { color }
+            style = style,
+            minFontSize = minFontSize,
+            textAlign = textAlign,
+            minWidthPx = constraints.minWidth,
+            maxWidthPx = constraints.maxWidth,
+            layoutDirection = layoutDirection,
+            density = density,
+            allowTwoLineWrap = false
         )
+        val width = constraints.constrainWidth(res.size.width)
+        val height = constraints.constrainHeight(res.size.height)
+        layout(width, height) {}
     }
 }
 
 /**
  * Label text that tries to fit cleanly on 1 line down to [minFontSize], and falls back to 2 wrapped
  * lines instead of truncating with an ellipsis on narrow screens or larger system font scales.
+ * Uses single-pass [Layout] + [drawText] with zero subcomposition.
  */
 @Composable
 fun AutoFitLabelText(
@@ -421,62 +562,38 @@ fun AutoFitLabelText(
 ) {
     val textMeasurer = LocalAppTextMeasurer.current ?: rememberTextMeasurer()
     val layoutDirection = LocalLayoutDirection.current
-    val contentAlignment = when (textAlign) {
-        TextAlign.End, TextAlign.Right -> Alignment.CenterEnd
-        TextAlign.Center -> Alignment.Center
-        else -> Alignment.CenterStart
-    }
+    val density = LocalDensity.current
+    val cache = remember { AutoFitLayoutCache() }
 
-    BoxWithConstraints(
-        modifier = modifier,
-        contentAlignment = contentAlignment
-    ) {
-        val maxWidthPx = constraints.maxWidth
-        val (fittedStyle, needsTwoLines) = remember(
-            textMeasurer,
-            text,
-            style,
-            minFontSize,
-            textAlign,
-            maxWidthPx,
-            layoutDirection
-        ) {
-            val candidate = computeAutoFitTextStyle(
-                textMeasurer = textMeasurer,
-                text = text,
-                style = style,
-                minFontSize = minFontSize,
-                textAlign = textAlign,
-                maxWidthPx = maxWidthPx,
-                layoutDirection = layoutDirection
-            )
-            if (maxWidthPx <= 0 || maxWidthPx == Constraints.Infinity || text.isEmpty()) {
-                candidate to false
-            } else {
-                val check = textMeasurer.measure(
-                    text = text,
-                    style = candidate,
-                    maxLines = 1,
-                    softWrap = false,
+    Layout(
+        modifier = modifier
+            .semantics { this.text = AnnotatedString(text) }
+            .drawBehind {
+                val res = cache.result ?: return@drawBehind
+                drawAlignedAutoFitResult(
+                    result = res,
+                    color = color,
+                    textAlign = textAlign,
                     layoutDirection = layoutDirection
                 )
-                val overflows = check.didOverflowWidth || check.size.width > maxWidthPx
-                if (overflows) {
-                    val wrapSize = maxOf(minFontSize.value, 10f).sp
-                    candidate.copy(fontSize = wrapSize, lineHeight = (wrapSize.value * 1.2f).sp) to true
-                } else {
-                    candidate to false
-                }
             }
-        }
-        BasicText(
+    ) { _, constraints ->
+        val res = measureAutoFitLayoutResult(
+            cache = cache,
+            textMeasurer = textMeasurer,
             text = text,
-            style = fittedStyle,
-            maxLines = if (needsTwoLines) 2 else 1,
-            softWrap = needsTwoLines,
-            overflow = TextOverflow.Clip,
-            color = ColorProducer { color }
+            style = style,
+            minFontSize = minFontSize,
+            textAlign = textAlign,
+            minWidthPx = constraints.minWidth,
+            maxWidthPx = constraints.maxWidth,
+            layoutDirection = layoutDirection,
+            density = density,
+            allowTwoLineWrap = true
         )
+        val width = constraints.constrainWidth(res.size.width)
+        val height = constraints.constrainHeight(res.size.height)
+        layout(width, height) {}
     }
 }
 

@@ -992,6 +992,313 @@ class LedgerRepository(
         }
     }
 
+    // --- Cross-Account Migration Batch Writer ---
+
+    data class AccountMigrationCounts(
+        val addedCount: Int,
+        val updatedCount: Int,
+        val skippedCount: Int,
+    )
+
+    suspend fun migrateAccountData(
+        payload: AccountMigrationPayload,
+        overwriteExisting: Boolean,
+        onProgress: (completedOps: Int, totalOps: Int) -> Unit = { _, _ -> },
+    ): Result<AccountMigrationCounts> = withContext(Dispatchers.IO) {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        try {
+            val uid = requireUserId()
+            val db = firestore()
+            val userRef = userDoc(uid)
+
+            suspend fun fetchExistingIds(subcollection: String): Set<String> {
+                val col = userRef.collection(subcollection)
+                val snap = try {
+                    withTimeout(5_000L) { col.get(Source.SERVER).await() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    col.get(Source.DEFAULT).await()
+                }
+                val ids = HashSet<String>(snap.documents.size * 2)
+                for (doc in snap.documents) {
+                    ids.add(doc.id)
+                }
+                return ids
+            }
+
+            val (existingBanks, existingTxs, existingMeals, existingBajar, existingTransfers) = coroutineScope {
+                val bDef = async { fetchExistingIds("banks") }
+                val tDef = async { fetchExistingIds("transactions") }
+                val mDef = async { fetchExistingIds("meals") }
+                val bjDef = async { fetchExistingIds("bajar") }
+                val trDef = async { fetchExistingIds("transfers") }
+                listOf(bDef.await(), tDef.await(), mDef.await(), bjDef.await(), trDef.await())
+            }
+
+            val plan = buildAccountMigrationWritePlan(
+                banks = payload.banks,
+                transactions = payload.transactions,
+                meals = payload.meals,
+                bajar = payload.bajar,
+                transfers = payload.transfers,
+                existingBankIds = existingBanks,
+                existingTxIds = existingTxs,
+                existingMealIds = existingMeals,
+                existingBajarIds = existingBajar,
+                existingTransferIds = existingTransfers,
+                overwriteExisting = overwriteExisting,
+                sourceSalt = payload.sourceUid
+            )
+
+            val totalOps = plan.totalOperations
+            onProgress(0, totalOps)
+            if (totalOps == 0) {
+                return@withContext Result.success(
+                    AccountMigrationCounts(
+                        addedCount = 0,
+                        updatedCount = 0,
+                        skippedCount = plan.skippedCount
+                    )
+                )
+            }
+
+            var batch = db.batch()
+            var opsInBatch = 0
+            var completedOps = 0
+            var addedCount = 0
+            var updatedCount = 0
+
+            suspend fun flushIfNeeded(force: Boolean = false) {
+                if (opsInBatch >= MIGRATION_BATCH_LIMIT || (force && opsInBatch > 0)) {
+                    batch.commit().await()
+                    completedOps += opsInBatch
+                    opsInBatch = 0
+                    batch = db.batch()
+                    onProgress(completedOps, totalOps)
+                    kotlinx.coroutines.yield()
+                }
+            }
+
+            for (write in plan.bankWrites) {
+                val bank = write.record
+                val ref = userRef.collection("banks").document(write.docId)
+                docPath = ref.path
+                if (write.isUpdate) {
+                    batch.update(
+                        ref,
+                        mapOf(
+                            "name" to bank.name,
+                            "accountType" to bank.accountType,
+                            "openingBalance" to bank.openingBalance,
+                            "accentColorKey" to bank.accentColorKey,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    )
+                    updatedCount++
+                } else {
+                    batch.set(
+                        ref,
+                        mapOf(
+                            "userId" to uid,
+                            "name" to bank.name,
+                            "accountType" to bank.accountType,
+                            "openingBalance" to bank.openingBalance,
+                            "accentColorKey" to bank.accentColorKey,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    )
+                    addedCount++
+                }
+                opsInBatch++
+                flushIfNeeded()
+            }
+
+            for (write in plan.transactionWrites) {
+                val tx = write.record
+                val ref = userRef.collection("transactions").document(write.docId)
+                docPath = ref.path
+                if (write.isUpdate) {
+                    batch.update(
+                        ref,
+                        mapOf(
+                            "type" to tx.type,
+                            "amount" to tx.amount,
+                            "category" to tx.category,
+                            "bankId" to tx.bankId,
+                            "bankName" to tx.bankName,
+                            "note" to (tx.note ?: ""),
+                            "dateEpochDay" to tx.dateEpochDay,
+                            "yearMonth" to tx.yearMonth,
+                            "year" to tx.year,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    )
+                    updatedCount++
+                } else {
+                    val data = mutableMapOf<String, Any>(
+                        "userId" to uid,
+                        "type" to tx.type,
+                        "amount" to tx.amount,
+                        "category" to tx.category,
+                        "bankId" to tx.bankId,
+                        "bankName" to tx.bankName,
+                        "dateEpochDay" to tx.dateEpochDay,
+                        "yearMonth" to tx.yearMonth,
+                        "year" to tx.year,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                    tx.note?.let { data["note"] = it }
+                    batch.set(ref, data)
+                    addedCount++
+                }
+                opsInBatch++
+                flushIfNeeded()
+            }
+
+            for (write in plan.mealWrites) {
+                val meal = write.record
+                val ref = userRef.collection("meals").document(write.docId)
+                docPath = ref.path
+                if (write.isUpdate) {
+                    batch.update(
+                        ref,
+                        mapOf(
+                            "dateEpochDay" to meal.dateEpochDay,
+                            "yearMonth" to meal.yearMonth,
+                            "year" to meal.year,
+                            "breakfastCount" to meal.breakfastCount,
+                            "lunchCount" to meal.lunchCount,
+                            "dinnerCount" to meal.dinnerCount,
+                            "totalMeals" to meal.totalMeals,
+                            "note" to (meal.note ?: ""),
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    )
+                    updatedCount++
+                } else {
+                    val data = mutableMapOf<String, Any>(
+                        "userId" to uid,
+                        "dateEpochDay" to meal.dateEpochDay,
+                        "yearMonth" to meal.yearMonth,
+                        "year" to meal.year,
+                        "breakfastCount" to meal.breakfastCount,
+                        "lunchCount" to meal.lunchCount,
+                        "dinnerCount" to meal.dinnerCount,
+                        "totalMeals" to meal.totalMeals,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                    meal.note?.let { data["note"] = it }
+                    batch.set(ref, data)
+                    addedCount++
+                }
+                opsInBatch++
+                flushIfNeeded()
+            }
+
+            for (write in plan.bajarWrites) {
+                val b = write.record
+                val ref = userRef.collection("bajar").document(write.docId)
+                docPath = ref.path
+                if (write.isUpdate) {
+                    batch.update(
+                        ref,
+                        mapOf(
+                            "itemTitle" to b.itemTitle,
+                            "amount" to b.amount,
+                            "bankId" to b.bankId,
+                            "bankName" to b.bankName,
+                            "quantityNote" to (b.quantityNote ?: ""),
+                            "dateEpochDay" to b.dateEpochDay,
+                            "yearMonth" to b.yearMonth,
+                            "year" to b.year,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    )
+                    updatedCount++
+                } else {
+                    val data = mutableMapOf<String, Any>(
+                        "userId" to uid,
+                        "itemTitle" to b.itemTitle,
+                        "amount" to b.amount,
+                        "bankId" to b.bankId,
+                        "bankName" to b.bankName,
+                        "dateEpochDay" to b.dateEpochDay,
+                        "yearMonth" to b.yearMonth,
+                        "year" to b.year,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                    b.quantityNote?.let { data["quantityNote"] = it }
+                    batch.set(ref, data)
+                    addedCount++
+                }
+                opsInBatch++
+                flushIfNeeded()
+            }
+
+            for (write in plan.transferWrites) {
+                val tr = write.record
+                val ref = userRef.collection("transfers").document(write.docId)
+                docPath = ref.path
+                if (write.isUpdate) {
+                    batch.update(
+                        ref,
+                        mapOf(
+                            "fromBankId" to tr.fromBankId,
+                            "fromBankName" to tr.fromBankName,
+                            "toBankId" to tr.toBankId,
+                            "toBankName" to tr.toBankName,
+                            "amount" to tr.amount,
+                            "note" to (tr.note ?: ""),
+                            "dateEpochDay" to tr.dateEpochDay,
+                            "yearMonth" to tr.yearMonth,
+                            "year" to tr.year,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        )
+                    )
+                    updatedCount++
+                } else {
+                    val data = mutableMapOf<String, Any>(
+                        "userId" to uid,
+                        "fromBankId" to tr.fromBankId,
+                        "fromBankName" to tr.fromBankName,
+                        "toBankId" to tr.toBankId,
+                        "toBankName" to tr.toBankName,
+                        "amount" to tr.amount,
+                        "dateEpochDay" to tr.dateEpochDay,
+                        "yearMonth" to tr.yearMonth,
+                        "year" to tr.year,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                    tr.note?.let { data["note"] = it }
+                    batch.set(ref, data)
+                    addedCount++
+                }
+                opsInBatch++
+                flushIfNeeded()
+            }
+
+            flushIfNeeded(force = true)
+            Result.success(
+                AccountMigrationCounts(
+                    addedCount = addedCount,
+                    updatedCount = updatedCount,
+                    skippedCount = plan.skippedCount
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun sanitizeDocId(raw: String): String? {
         val trimmed = raw.trim()
         return if (trimmed.isNotEmpty() && trimmed.length <= 128 && trimmed.matches(Regex("^[a-zA-Z0-9_\\-]+$"))) {
@@ -1003,6 +1310,7 @@ class LedgerRepository(
 
     companion object {
         private const val RESTORE_BATCH_LIMIT = 450
+        private const val MIGRATION_BATCH_LIMIT = 400
         val ALLOWED_COLORS = setOf("EMERALD", "INDIGO", "AMBER", "TEAL", "CRIMSON", "SLATE")
     }
 }

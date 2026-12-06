@@ -1295,4 +1295,168 @@ class ExampleUnitTest {
         assertEquals(1, loanOnly.loanRows.size)
         assertEquals(8500.0, loanOnly.availableLoanAmount, 0.01)
     }
+
+    @Test
+    fun formatSearchNumericTokens_formatsExactFixedDecimalTokensAndMatchesSearch() {
+        val zeroTokens = formatSearchNumericTokens(0.0)
+        assertTrue(zeroTokens.contains(" 0 "))
+        assertTrue(zeroTokens.contains(" 0.00 "))
+        assertTrue(zeroTokens.contains(" 0.0 "))
+
+        val halfTokens = formatSearchNumericTokens(2.5)
+        assertTrue(halfTokens.contains(" 2.5 "))
+        assertTrue(halfTokens.contains(" 2.50 "))
+
+        val largeTokens = formatSearchNumericTokens(1500.0, 100.05, 100.06)
+        assertTrue(largeTokens.contains(" 1500 "))
+        assertTrue(largeTokens.contains(" 1500.00 "))
+        assertTrue(largeTokens.contains(" 1500.0 "))
+        assertTrue(largeTokens.contains(" 100.05 "))
+        assertTrue(largeTokens.contains(" 100.06 "))
+        assertTrue(largeTokens.contains(" 100.1 "))
+
+        assertTrue(matchesModifySearch(largeTokens, "1500"))
+        assertTrue(matchesModifySearch(largeTokens, "1,500.00"))
+        assertTrue(matchesModifySearch(largeTokens, "100.05"))
+    }
+
+    @Test
+    fun optimisticPatch_prunesLandedAdditionsAndReusesBaseWhenAlreadySynced() {
+        val bank = BankAccount(id = "b1", name = "Main", openingBalance = 1000.0)
+        val landedTx = FinanceTransaction(
+            id = "tx_landed",
+            type = TransactionType.EXPENSE.name,
+            amount = 200.0,
+            category = "Food",
+            bankId = bank.id,
+            bankName = bank.name,
+            dateEpochDay = 20000L,
+            yearMonth = "2024-10",
+            year = 2024L
+        )
+        val pendingTx = FinanceTransaction(
+            id = "tx_pending",
+            type = TransactionType.EXPENSE.name,
+            amount = 150.0,
+            category = "Travel",
+            bankId = bank.id,
+            bankName = bank.name,
+            dateEpochDay = 20001L,
+            yearMonth = "2024-10",
+            year = 2024L
+        )
+        val remote = LedgerDataBundle(banks = listOf(bank), transactions = listOf(landedTx))
+
+        val patchBoth = OptimisticLedgerPatch(addedTxs = listOf(landedTx, pendingTx))
+        val pruned = com.example.viewmodel.pruneSatisfiedOptimisticAdditions(remote, patchBoth)
+        assertEquals(listOf(pendingTx), pruned.addedTxs)
+
+        val patchLandedOnly = OptimisticLedgerPatch(addedTxs = listOf(landedTx))
+        val fullyPruned = com.example.viewmodel.pruneSatisfiedOptimisticAdditions(remote, patchLandedOnly)
+        assertTrue(fullyPruned.isEmpty)
+
+        // When patch contains only an already-present addition, applyOptimisticLedgerPatch reuses remote lists/summaries
+        val appliedAlreadySynced = applyOptimisticLedgerPatch(remote, patchLandedOnly)
+        assertTrue(appliedAlreadySynced.transactions === remote.transactions)
+        assertTrue(appliedAlreadySynced.bankSummaries === remote.bankSummaries)
+        assertEquals(800.0, appliedAlreadySynced.totalBalanceAllBanks, 0.01)
+
+        // When patch includes a pending addition, balances and transactions update immediately
+        val appliedWithPending = applyOptimisticLedgerPatch(remote, pruned)
+        assertEquals(2, appliedWithPending.transactions.size)
+        assertEquals(650.0, appliedWithPending.totalBalanceAllBanks, 0.01)
+    }
+
+    @Test
+    fun accountMigrationPlan_skipsDuplicatesOrOverwritesAndRemapsBankReferences() {
+        val validBank = BankAccount(id = "bank_1", name = "Main Bank", accountType = BankAccountType.BANK.name, openingBalance = 5000.0)
+        val unsafeIdBank = BankAccount(id = "bank with spaces!", name = "Wallet Two", accountType = BankAccountType.MFS.name, openingBalance = 1200.0)
+
+        val validTx = FinanceTransaction(
+            id = "tx_existing",
+            type = TransactionType.EXPENSE.name,
+            amount = 250.0,
+            category = "Food",
+            bankId = validBank.id,
+            bankName = validBank.name,
+            dateEpochDay = 20010L,
+            yearMonth = "2024-10",
+            year = 2024L
+        )
+        val newTxForUnsafeBank = FinanceTransaction(
+            id = "tx_new",
+            type = TransactionType.INCOME.name,
+            amount = 900.0,
+            category = "Salary",
+            bankId = unsafeIdBank.id,
+            bankName = unsafeIdBank.name,
+            dateEpochDay = 20011L,
+            yearMonth = "2024-10",
+            year = 2024L
+        )
+        val invalidZeroTx = FinanceTransaction(
+            id = "tx_zero",
+            type = TransactionType.EXPENSE.name,
+            amount = 0.0,
+            category = "Food",
+            bankId = validBank.id,
+            bankName = validBank.name,
+            dateEpochDay = 20012L,
+            yearMonth = "2024-10",
+            year = 2024L
+        )
+        val meal = MealLog(id = "meal_1", dateEpochDay = 20010L, yearMonth = "2024-10", year = 2024L, breakfastCount = 1.0, lunchCount = 1.0, dinnerCount = 0.0, totalMeals = 2.0)
+        val bajar = BajarLog(id = "bajar_1", itemTitle = "Rice", amount = 600.0, bankId = unsafeIdBank.id, bankName = unsafeIdBank.name, dateEpochDay = 20010L, yearMonth = "2024-10", year = 2024L)
+        val transfer = TransferLog(id = "tr_1", fromBankId = validBank.id, fromBankName = validBank.name, toBankId = unsafeIdBank.id, toBankName = unsafeIdBank.name, amount = 300.0, dateEpochDay = 20011L, yearMonth = "2024-10", year = 2024L)
+
+        // Safe Merge (overwriteExisting = false): existing tx_existing & bank_1 skipped; rest created with valid remapped IDs
+        val skipPlan = com.example.data.buildAccountMigrationWritePlan(
+            banks = listOf(validBank, unsafeIdBank),
+            transactions = listOf(validTx, newTxForUnsafeBank, invalidZeroTx),
+            meals = listOf(meal),
+            bajar = listOf(bajar),
+            transfers = listOf(transfer),
+            existingBankIds = setOf("bank_1"),
+            existingTxIds = setOf("tx_existing"),
+            existingMealIds = emptySet(),
+            existingBajarIds = emptySet(),
+            existingTransferIds = emptySet(),
+            overwriteExisting = false,
+            sourceSalt = "uid_a"
+        )
+        assertEquals(3, skipPlan.skippedCount) // validBank + validTx + invalidZeroTx
+        assertEquals(1, skipPlan.bankWrites.size)
+        val remappedBankId = skipPlan.bankWrites[0].docId
+        assertFalse(skipPlan.bankWrites[0].isUpdate)
+        assertTrue(com.example.data.sanitizeMigrationDocId(remappedBankId) != null)
+        assertEquals(1, skipPlan.transactionWrites.size)
+        assertEquals(remappedBankId, skipPlan.transactionWrites[0].record.bankId)
+        assertEquals(remappedBankId, skipPlan.bajarWrites[0].record.bankId)
+        assertEquals("bank_1", skipPlan.transferWrites[0].record.fromBankId)
+        assertEquals(remappedBankId, skipPlan.transferWrites[0].record.toBankId)
+
+        // Overwrite Matching (overwriteExisting = true): existing docs emit Update writes
+        val overwritePlan = com.example.data.buildAccountMigrationWritePlan(
+            banks = listOf(validBank, unsafeIdBank),
+            transactions = listOf(validTx, newTxForUnsafeBank),
+            meals = listOf(meal),
+            bajar = listOf(bajar),
+            transfers = listOf(transfer),
+            existingBankIds = setOf("bank_1"),
+            existingTxIds = setOf("tx_existing"),
+            existingMealIds = emptySet(),
+            existingBajarIds = emptySet(),
+            existingTransferIds = emptySet(),
+            overwriteExisting = true,
+            sourceSalt = "uid_a"
+        )
+        assertEquals(0, overwritePlan.skippedCount)
+        assertEquals(2, overwritePlan.bankWrites.size)
+        assertTrue(overwritePlan.bankWrites.first { it.docId == "bank_1" }.isUpdate)
+        assertFalse(overwritePlan.bankWrites.first { it.docId == remappedBankId }.isUpdate)
+        assertTrue(overwritePlan.transactionWrites.first { it.docId == "tx_existing" }.isUpdate)
+        assertFalse(overwritePlan.transactionWrites.first { it.docId == "tx_new" }.isUpdate)
+    }
 }
+
+

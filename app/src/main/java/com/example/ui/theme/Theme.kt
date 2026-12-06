@@ -98,7 +98,7 @@ fun HisabKhataTheme(
     DateUtils.applyLanguageConfig(language)
     val strings = remember(language) { appStringsFor(language) }
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val sharedTextMeasurer = rememberTextMeasurer(cacheSize = 128)
+    val sharedTextMeasurer = rememberTextMeasurer(cacheSize = 256)
     MaterialTheme(
         colorScheme = colorScheme,
         typography = AppTypography,

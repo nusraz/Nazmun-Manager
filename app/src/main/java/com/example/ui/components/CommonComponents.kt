@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -42,10 +45,12 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
@@ -60,6 +65,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -73,17 +80,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -98,6 +108,149 @@ import com.example.ui.theme.bankAccentColors
 import com.example.util.DateUtils
 import com.example.util.LocalAppLanguage
 import com.example.util.rememberAppStrings
+import kotlinx.coroutines.delay
+
+val LocalAppSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+
+/**
+ * Floating save/status notification that measures [WindowInsets.ime] directly inside the layout
+ * pass so it always sits cleanly above the soft keyboard when typing, or above the bottom bar
+ * when the keyboard is closed, without recomposing during keyboard slide animations.
+ */
+@Composable
+fun InstantFloatingSnackbarOverlay(
+    hostState: SnackbarHostState,
+    bottomBarClearanceDp: Dp = 0.dp,
+    manageTimeout: Boolean = true,
+    bannerTestTag: String = "instant_snackbar",
+    modifier: Modifier = Modifier,
+) {
+    val current = hostState.currentSnackbarData ?: return
+    if (manageTimeout) {
+        LaunchedEffect(current) {
+            val timeoutMillis = when (current.visuals.duration) {
+                SnackbarDuration.Indefinite -> Long.MAX_VALUE
+                SnackbarDuration.Long -> 3200L
+                SnackbarDuration.Short -> 1800L
+            }
+            if (timeoutMillis < Long.MAX_VALUE) {
+                delay(timeoutMillis)
+                current.dismiss()
+            }
+        }
+    }
+
+    val message = current.visuals.message
+    val lowerMsg = message.lowercase()
+    val isError = lowerMsg.contains("fail") ||
+        lowerMsg.contains("error") ||
+        lowerMsg.contains("cannot") ||
+        lowerMsg.contains("invalid") ||
+        lowerMsg.contains("could not")
+
+    val imeInsets = WindowInsets.ime
+    val navInsets = WindowInsets.navigationBars
+    val cutoutInsets = WindowInsets.displayCutout
+
+    Layout(
+        modifier = modifier.fillMaxSize(),
+        content = {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                tonalElevation = 0.dp,
+                shadowElevation = 10.dp,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                ),
+                modifier = Modifier
+                    .widthIn(min = 180.dp, max = 560.dp)
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(
+                        interactionSource = null,
+                        indication = InstantPressIndication,
+                        role = Role.Button,
+                        onClick = { current.dismiss() }
+                    )
+                    .testTag(bannerTestTag)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = if (isError) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.inversePrimary
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    current.visuals.actionLabel?.let { actionLabel ->
+                        TextButton(onClick = { current.performAction() }) {
+                            Text(
+                                text = actionLabel,
+                                color = MaterialTheme.colorScheme.inversePrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { measurables, constraints ->
+        val imeBottomPx = imeInsets.getBottom(this)
+        val navBottomPx = navInsets.getBottom(this)
+        val barPx = bottomBarClearanceDp.roundToPx()
+        val marginPx = 10.dp.roundToPx()
+        val bottomClearancePx = maxOf(imeBottomPx, navBottomPx + barPx) + marginPx
+        val leftInsetPx = maxOf(
+            navInsets.getLeft(this, layoutDirection),
+            cutoutInsets.getLeft(this, layoutDirection)
+        )
+        val rightInsetPx = maxOf(
+            navInsets.getRight(this, layoutDirection),
+            cutoutInsets.getRight(this, layoutDirection)
+        )
+        val sideMarginPx = 16.dp.roundToPx()
+        val maxBannerWidthPx = 560.dp.roundToPx()
+        val availWidth = (constraints.maxWidth - leftInsetPx - rightInsetPx - sideMarginPx * 2)
+            .coerceAtLeast(0)
+        val bannerMaxWidth = minOf(availWidth, maxBannerWidthPx)
+        val bannerMaxHeight = (constraints.maxHeight - bottomClearancePx - 16.dp.roundToPx())
+            .coerceAtLeast(0)
+
+        val placeable = measurables.firstOrNull()?.measure(
+            Constraints(
+                maxWidth = bannerMaxWidth,
+                maxHeight = bannerMaxHeight
+            )
+        )
+
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            if (placeable != null) {
+                val contentWidth = (constraints.maxWidth - leftInsetPx - rightInsetPx).coerceAtLeast(0)
+                val x = leftInsetPx + ((contentWidth - placeable.width) / 2).coerceAtLeast(0)
+                val y = (constraints.maxHeight - bottomClearancePx - placeable.height)
+                    .coerceAtLeast(16.dp.roundToPx())
+                placeable.place(x, y)
+            }
+        }
+    }
+}
 
 @Composable
 fun MonthSelectorBar(
@@ -699,61 +852,72 @@ fun AdaptiveModalDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .clickable(
-                    interactionSource = null,
-                    indication = null,
-                    onClick = onDismissRequest
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            val maxCardHeight = (maxHeight * maxHeightFraction).coerceAtLeast(220.dp)
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                shadowElevation = 10.dp,
-                modifier = modifier
-                    .widthIn(max = maxWidth)
-                    .fillMaxWidth()
-                    .heightIn(max = maxCardHeight)
-                    .clip(RoundedCornerShape(24.dp))
+        val snackbarHostState = LocalAppSnackbarHostState.current
+        Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 24.dp)
                     .clickable(
                         interactionSource = null,
                         indication = null,
-                        onClick = {}
-                    )
+                        onClick = onDismissRequest
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Column(
-                    modifier = Modifier
+                val maxCardHeight = (maxHeight * maxHeightFraction).coerceAtLeast(220.dp)
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 10.dp,
+                    modifier = modifier
+                        .widthIn(max = maxWidth)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                        .heightIn(max = maxCardHeight)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClick = {}
+                        )
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        title()
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        content = content
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = buttons
-                    )
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            title()
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            content = content
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = buttons
+                        )
+                    }
                 }
+            }
+            if (snackbarHostState != null) {
+                InstantFloatingSnackbarOverlay(
+                    hostState = snackbarHostState,
+                    bottomBarClearanceDp = 0.dp,
+                    manageTimeout = false,
+                    bannerTestTag = "dialog_instant_snackbar"
+                )
             }
         }
     }

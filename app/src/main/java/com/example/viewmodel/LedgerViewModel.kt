@@ -4,10 +4,13 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AccountMigrationPayload
+import com.example.data.AccountMigrationRepository
 import com.example.data.CategoryRepository
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.LedgerRepository
 import com.example.data.SheetsSyncConfig
+import com.example.ui.components.MigrationProgressState
 import com.example.model.BajarLog
 import com.example.model.BankAccount
 import com.example.model.BankAccountType
@@ -24,6 +27,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -76,6 +80,53 @@ internal data class OptimisticLedgerPatch(
             addedTransfers.isEmpty() && updatedTransfers.isEmpty() && deletedTransferIds.isEmpty()
 }
 
+internal fun pruneSatisfiedOptimisticAdditions(
+    remote: LedgerDataBundle,
+    patch: OptimisticLedgerPatch,
+): OptimisticLedgerPatch {
+    if (patch.isEmpty) return patch
+    val nextAddedBanks = if (patch.addedBanks.isEmpty()) {
+        patch.addedBanks
+    } else {
+        patch.addedBanks.filter { added -> remote.banks.none { it.id == added.id } }
+    }
+    val nextAddedTxs = if (patch.addedTxs.isEmpty()) {
+        patch.addedTxs
+    } else {
+        patch.addedTxs.filter { added -> remote.transactions.none { it.id == added.id } }
+    }
+    val nextAddedMeals = if (patch.addedMeals.isEmpty()) {
+        patch.addedMeals
+    } else {
+        patch.addedMeals.filter { added -> remote.meals.none { it.id == added.id } }
+    }
+    val nextAddedBajar = if (patch.addedBajar.isEmpty()) {
+        patch.addedBajar
+    } else {
+        patch.addedBajar.filter { added -> remote.bajar.none { it.id == added.id } }
+    }
+    val nextAddedTransfers = if (patch.addedTransfers.isEmpty()) {
+        patch.addedTransfers
+    } else {
+        patch.addedTransfers.filter { added -> remote.transfers.none { it.id == added.id } }
+    }
+    if (nextAddedBanks.size == patch.addedBanks.size &&
+        nextAddedTxs.size == patch.addedTxs.size &&
+        nextAddedMeals.size == patch.addedMeals.size &&
+        nextAddedBajar.size == patch.addedBajar.size &&
+        nextAddedTransfers.size == patch.addedTransfers.size
+    ) {
+        return patch
+    }
+    return patch.copy(
+        addedBanks = nextAddedBanks,
+        addedTxs = nextAddedTxs,
+        addedMeals = nextAddedMeals,
+        addedBajar = nextAddedBajar,
+        addedTransfers = nextAddedTransfers
+    )
+}
+
 internal fun applyOptimisticLedgerPatch(
     base: LedgerDataBundle,
     patch: OptimisticLedgerPatch,
@@ -83,6 +134,10 @@ internal fun applyOptimisticLedgerPatch(
     if (patch.isEmpty) return base
 
     val banks = if (patch.addedBanks.isEmpty() && patch.updatedBanks.isEmpty() && patch.deletedBankIds.isEmpty()) {
+        base.banks
+    } else if (patch.updatedBanks.isEmpty() && patch.deletedBankIds.isEmpty() &&
+        patch.addedBanks.all { added -> base.banks.any { it.id == added.id } }
+    ) {
         base.banks
     } else {
         val remoteIds = HashSet<String>(base.banks.size * 2)
@@ -103,6 +158,10 @@ internal fun applyOptimisticLedgerPatch(
     }
 
     val txs = if (patch.addedTxs.isEmpty() && patch.updatedTxs.isEmpty() && patch.deletedTxIds.isEmpty()) {
+        base.transactions
+    } else if (patch.updatedTxs.isEmpty() && patch.deletedTxIds.isEmpty() &&
+        patch.addedTxs.all { added -> base.transactions.any { it.id == added.id } }
+    ) {
         base.transactions
     } else {
         val remoteIds = HashSet<String>(base.transactions.size * 2)
@@ -128,6 +187,10 @@ internal fun applyOptimisticLedgerPatch(
 
     val meals = if (patch.addedMeals.isEmpty() && patch.updatedMeals.isEmpty() && patch.deletedMealIds.isEmpty()) {
         base.meals
+    } else if (patch.updatedMeals.isEmpty() && patch.deletedMealIds.isEmpty() &&
+        patch.addedMeals.all { added -> base.meals.any { it.id == added.id } }
+    ) {
+        base.meals
     } else {
         val remoteIds = HashSet<String>(base.meals.size * 2)
         val merged = ArrayList<MealLog>(base.meals.size + patch.addedMeals.size)
@@ -151,6 +214,10 @@ internal fun applyOptimisticLedgerPatch(
     }
 
     val bajar = if (patch.addedBajar.isEmpty() && patch.updatedBajar.isEmpty() && patch.deletedBajarIds.isEmpty()) {
+        base.bajar
+    } else if (patch.updatedBajar.isEmpty() && patch.deletedBajarIds.isEmpty() &&
+        patch.addedBajar.all { added -> base.bajar.any { it.id == added.id } }
+    ) {
         base.bajar
     } else {
         val remoteIds = HashSet<String>(base.bajar.size * 2)
@@ -176,6 +243,10 @@ internal fun applyOptimisticLedgerPatch(
 
     val transfers = if (patch.addedTransfers.isEmpty() && patch.updatedTransfers.isEmpty() && patch.deletedTransferIds.isEmpty()) {
         base.transfers
+    } else if (patch.updatedTransfers.isEmpty() && patch.deletedTransferIds.isEmpty() &&
+        patch.addedTransfers.all { added -> base.transfers.any { it.id == added.id } }
+    ) {
+        base.transfers
     } else {
         val remoteIds = HashSet<String>(base.transfers.size * 2)
         val merged = ArrayList<TransferLog>(base.transfers.size + patch.addedTransfers.size)
@@ -198,7 +269,20 @@ internal fun applyOptimisticLedgerPatch(
         merged
     }
 
-    val summaries = computeBankSummaries(banks, txs, bajar, transfers)
+    val summaryAffected = banks !== base.banks || txs !== base.transactions || bajar !== base.bajar || transfers !== base.transfers
+    if (!summaryAffected && meals === base.meals) {
+        return base
+    }
+    val summaries = if (summaryAffected) {
+        computeBankSummaries(banks, txs, bajar, transfers)
+    } else {
+        base.bankSummaries
+    }
+    val totalBalance = if (summaryAffected) {
+        summaries.sumOf { it.currentBalance }
+    } else {
+        base.totalBalanceAllBanks
+    }
     return LedgerDataBundle(
         banks = banks,
         transactions = txs,
@@ -206,7 +290,7 @@ internal fun applyOptimisticLedgerPatch(
         bajar = bajar,
         transfers = transfers,
         bankSummaries = summaries,
-        totalBalanceAllBanks = summaries.sumOf { it.currentBalance },
+        totalBalanceAllBanks = totalBalance,
     )
 }
 
@@ -255,6 +339,7 @@ class LedgerViewModel(
     private val sheetsRepo: GoogleSheetsSyncRepository,
     private val categoryRepo: CategoryRepository,
     private val currentUserId: String,
+    private val migrationRepo: AccountMigrationRepository? = null,
 ) : ViewModel() {
 
     val customCategories: StateFlow<Set<String>> = categoryRepo.customCategoriesFlow
@@ -295,6 +380,9 @@ class LedgerViewModel(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private val _migrationProgress = MutableStateFlow(MigrationProgressState())
+    val migrationProgress: StateFlow<MigrationProgressState> = _migrationProgress.asStateFlow()
+
     private val _optimisticPatch = MutableStateFlow(OptimisticLedgerPatch())
     private val _remoteBundle = MutableStateFlow<LedgerDataBundle?>(null)
     private val _ledgerState = MutableStateFlow<UiState<LedgerDataBundle>>(UiState.Loading)
@@ -302,6 +390,8 @@ class LedgerViewModel(
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _messages.asSharedFlow()
+
+    private var autoSyncJob: Job? = null
 
     private val firestoreBundleFlow: Flow<LedgerDataBundle> = combine(
         repository.observeBanks(currentUserId),
@@ -341,9 +431,14 @@ class LedgerViewModel(
                 }
                 .collect { remoteBundle ->
                     _remoteBundle.value = remoteBundle
-                    _ledgerState.value = UiState.Success(
-                        applyOptimisticLedgerPatch(remoteBundle, _optimisticPatch.value)
-                    )
+                    val prunedPatch = pruneSatisfiedOptimisticAdditions(remoteBundle, _optimisticPatch.value)
+                    if (prunedPatch != _optimisticPatch.value) {
+                        _optimisticPatch.value = prunedPatch
+                    }
+                    val nextBundle = applyOptimisticLedgerPatch(remoteBundle, prunedPatch)
+                    if (nextBundle != currentBundleOrNull()) {
+                        _ledgerState.value = UiState.Success(nextBundle)
+                    }
                 }
         }
     }
@@ -375,11 +470,16 @@ class LedgerViewModel(
     }
 
     private inline fun updateOptimistic(transform: (OptimisticLedgerPatch) -> OptimisticLedgerPatch) {
-        val nextPatch = transform(_optimisticPatch.value)
+        val prevPatch = _optimisticPatch.value
+        val nextPatch = transform(prevPatch)
+        if (nextPatch == prevPatch) return
         _optimisticPatch.value = nextPatch
         val remote = _remoteBundle.value
         if (remote != null) {
-            _ledgerState.value = UiState.Success(applyOptimisticLedgerPatch(remote, nextPatch))
+            val nextBundle = applyOptimisticLedgerPatch(remote, nextPatch)
+            if (nextBundle != currentBundleOrNull()) {
+                _ledgerState.value = UiState.Success(nextBundle)
+            }
         }
     }
 
@@ -1121,8 +1221,10 @@ class LedgerViewModel(
     private fun triggerAutoSyncIfEnabled() {
         val cfg = sheetsConfig.value
         if (!cfg.autoSyncEnabled || cfg.webAppUrl.isBlank()) return
-        val bundle = (ledgerState.value as? UiState.Success)?.data ?: return
-        viewModelScope.launch {
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            delay(500L)
+            val bundle = (ledgerState.value as? UiState.Success)?.data ?: return@launch
             sheetsRepo.backupToSheet(
                 webAppUrl = cfg.webAppUrl,
                 banks = bundle.banks,
@@ -1130,6 +1232,96 @@ class LedgerViewModel(
                 meals = bundle.meals,
                 bajar = bundle.bajar,
                 transfers = bundle.transfers
+            )
+        }
+    }
+
+    // --- Account Migration & Backup ---
+
+    fun buildMigrationPayload(
+        sourceEmail: String?,
+        sourceName: String?,
+        preferOverwrite: Boolean = false,
+    ): AccountMigrationPayload? {
+        val bundle = currentBundleOrNull() ?: return null
+        return AccountMigrationPayload(
+            sourceUid = currentUserId,
+            sourceEmail = sourceEmail?.takeIf { it.isNotBlank() },
+            sourceName = sourceName?.takeIf { it.isNotBlank() },
+            exportedAtMillis = System.currentTimeMillis(),
+            banks = bundle.banks,
+            transactions = bundle.transactions,
+            meals = bundle.meals,
+            bajar = bundle.bajar,
+            transfers = bundle.transfers,
+            customCategories = customCategories.value.toList().sorted(),
+            preferOverwrite = preferOverwrite
+        )
+    }
+
+    suspend fun stageMigrationForAccountSwitch(
+        sourceEmail: String?,
+        sourceName: String?,
+        preferOverwrite: Boolean = false,
+    ): Result<Unit> {
+        val repo = migrationRepo
+            ?: return Result.failure(IllegalStateException("Migration repository unavailable."))
+        val payload = buildMigrationPayload(sourceEmail, sourceName, preferOverwrite)
+            ?: return Result.failure(IllegalStateException("Ledger data is still loading."))
+        return repo.stagePendingMigration(payload)
+    }
+
+    fun executeMigrationPayload(
+        payload: AccountMigrationPayload,
+        overwriteExisting: Boolean,
+        onCompleted: (Boolean) -> Unit = {},
+    ) {
+        if (_migrationProgress.value.isRunning) return
+        viewModelScope.launch {
+            _migrationProgress.value = MigrationProgressState(
+                isRunning = true,
+                completedOps = 0,
+                totalOps = payload.totalRecordCount
+            )
+            var lastEmittedCompleted = -1
+            val catsAdded = categoryRepo.mergeCustomCategories(payload.customCategories)
+            val result = repository.migrateAccountData(
+                payload = payload,
+                overwriteExisting = overwriteExisting,
+                onProgress = { completed, total ->
+                    if (completed != lastEmittedCompleted || completed >= total) {
+                        lastEmittedCompleted = completed
+                        _migrationProgress.value = MigrationProgressState(
+                            isRunning = true,
+                            completedOps = completed,
+                            totalOps = total
+                        )
+                    }
+                }
+            )
+            _migrationProgress.value = MigrationProgressState()
+            result.fold(
+                onSuccess = { counts ->
+                    migrationRepo?.clearPendingMigration()
+                    if (counts.addedCount > 0 || counts.updatedCount > 0) {
+                        triggerAutoSyncIfEnabled()
+                    }
+                    val totalApplied = counts.addedCount + counts.updatedCount
+                    val summaryMsg = when {
+                        totalApplied == 0 && catsAdded == 0 && counts.skippedCount > 0 ->
+                            "All ${counts.skippedCount} items already exist in this account."
+                        catsAdded > 0 ->
+                            "Migrated ${counts.addedCount} new, ${counts.updatedCount} updated & $catsAdded categories."
+                        else ->
+                            "Migration complete: ${counts.addedCount} added, ${counts.updatedCount} updated."
+                    }
+                    _messages.tryEmit(summaryMsg)
+                    onCompleted(true)
+                },
+                onFailure = { err ->
+                    _messages.tryEmit(err.message ?: "Account migration failed")
+                    onCompleted(false)
+                }
             )
         }
     }

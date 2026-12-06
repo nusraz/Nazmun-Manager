@@ -53,7 +53,6 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -61,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -96,19 +96,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AccountMigrationPayload
+import com.example.data.AccountMigrationRepository
 import com.example.data.AppPreferencesRepository
 import com.example.data.AppSettings
 import com.example.data.AppUpdateRepository
 import com.example.data.GoogleSheetsSyncRepository
 import com.example.data.LedgerRepository
+import com.example.data.SheetsSyncConfig
 import com.example.model.AppReleaseConfig
+import com.example.model.BankAccount
+import com.example.model.BankAccountType
 import com.example.model.TransactionType
 import com.example.model.UiState
 import com.example.ui.auth.AuthScreen
+import com.example.ui.auth.pickTargetGoogleAccountAndSignIn
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.AccountMigrationDialog
 import com.example.ui.components.AppNavigationDrawerContent
 import com.example.ui.components.ForceUpdateGate
 import com.example.ui.components.GoogleSheetsSyncDialog
+import com.example.ui.components.InstantFloatingSnackbarOverlay
+import com.example.ui.components.LocalAppSnackbarHostState
+import com.example.ui.components.MigrationProgressState
+import com.example.ui.components.PendingMigrationConfirmDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.EntryTab
@@ -399,6 +410,7 @@ fun AppContent(
                 HisabKhataMain(
                     currentUserId = user.uid,
                     userName = user.displayName ?: user.email,
+                    userEmail = user.email,
                     isDarkTheme = isDarkTheme,
                     currentLanguage = currentLanguage,
                     onToggleDarkTheme = onToggleDarkTheme,
@@ -416,6 +428,7 @@ fun AppContent(
                             }
                         }
                     },
+                    onUserSwitched = { switchedUser -> currentUser = switchedUser },
                     onSignedOut = { currentUser = null }
                 )
             }
@@ -427,11 +440,13 @@ fun AppContent(
 private fun HisabKhataMain(
     currentUserId: String,
     userName: String?,
+    userEmail: String?,
     isDarkTheme: Boolean,
     currentLanguage: AppLanguage,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onCheckForUpdates: ((String) -> Unit) -> Unit,
+    onUserSwitched: (FirebaseUser) -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -439,6 +454,7 @@ private fun HisabKhataMain(
     val credentialManagerProvider = remember(context) {
         lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(context) }
     }
+    val migrationRepo = remember(context) { AccountMigrationRepository(context) }
 
     val viewModel: LedgerViewModel = viewModel(
         key = currentUserId,
@@ -451,26 +467,26 @@ private fun HisabKhataMain(
                     repository = LedgerRepository(app),
                     sheetsRepo = GoogleSheetsSyncRepository(app),
                     categoryRepo = com.example.data.CategoryRepository(app),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    migrationRepo = AccountMigrationRepository(app)
                 )
             }
         }
     )
 
-    val ledgerState by viewModel.ledgerState.collectAsStateWithLifecycle()
-    val selectedYearMonth by viewModel.selectedYearMonth.collectAsStateWithLifecycle()
-    val selectedEpochDay by viewModel.selectedEpochDay.collectAsStateWithLifecycle()
-    val selectedYear by viewModel.selectedYear.collectAsStateWithLifecycle()
-    val rangeStartEpochDay by viewModel.rangeStartEpochDay.collectAsStateWithLifecycle()
-    val rangeEndEpochDay by viewModel.rangeEndEpochDay.collectAsStateWithLifecycle()
-    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
-    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
-    val sheetsConfig by viewModel.sheetsConfig.collectAsStateWithLifecycle()
-    val customCategories by viewModel.customCategories.collectAsStateWithLifecycle()
-    val onAddCustomCategory = remember(viewModel) {
-        { name: String, cb: (String) -> Unit ->
-            viewModel.addCustomCategory(name, cb)
-        }
+    val ledgerStateHolder = viewModel.ledgerState.collectAsStateWithLifecycle()
+    val selectedYearMonthState = viewModel.selectedYearMonth.collectAsStateWithLifecycle()
+    val selectedEpochDayState = viewModel.selectedEpochDay.collectAsStateWithLifecycle()
+    val selectedYearState = viewModel.selectedYear.collectAsStateWithLifecycle()
+    val rangeStartEpochDayState = viewModel.rangeStartEpochDay.collectAsStateWithLifecycle()
+    val rangeEndEpochDayState = viewModel.rangeEndEpochDay.collectAsStateWithLifecycle()
+    val isBusyState = viewModel.isBusy.collectAsStateWithLifecycle()
+    val isRefreshingState = viewModel.isRefreshing.collectAsStateWithLifecycle()
+    val migrationProgressState = viewModel.migrationProgress.collectAsStateWithLifecycle()
+    val sheetsConfigState = viewModel.sheetsConfig.collectAsStateWithLifecycle()
+    val customCategoriesState = viewModel.customCategories.collectAsStateWithLifecycle()
+    val hasSheetsConfiguredState = remember(sheetsConfigState) {
+        derivedStateOf { sheetsConfigState.value.webAppUrl.isNotBlank() }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -492,12 +508,28 @@ private fun HisabKhataMain(
         }
     }
 
-    var pendingEntryTab by remember { mutableStateOf(EntryTab.INCOME_EXPENSE) }
-    var entryTabNonce by remember { mutableIntStateOf(0) }
-    var showSheetsDialog by remember { mutableStateOf(false) }
+    val pendingEntryTabState = remember { mutableStateOf(EntryTab.INCOME_EXPENSE) }
+    val entryTabNonceState = remember { mutableIntStateOf(0) }
+    val showSheetsDialogState = remember { mutableStateOf(false) }
+    val showMigrationDialogState = remember { mutableStateOf(false) }
+    val pendingMigrationState = remember { mutableStateOf<AccountMigrationPayload?>(null) }
+    val pendingMigrationOverwriteState = remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
-    val onOpenSheetsDialog = remember { { showSheetsDialog = true } }
+    LaunchedEffect(currentUserId) {
+        val staged = migrationRepo.readPendingMigration()
+        if (staged != null) {
+            if (staged.sourceUid != currentUserId) {
+                pendingMigrationOverwriteState.value = staged.preferOverwrite
+                pendingMigrationState.value = staged
+            } else {
+                migrationRepo.clearPendingMigration()
+            }
+        }
+    }
+
+    val onOpenSheetsDialog = remember { { showSheetsDialogState.value = true } }
+    val onOpenMigrateAccount = remember { { showMigrationDialogState.value = true } }
     val onSignOut = remember(credentialManagerProvider, scope, onSignedOut) {
         { signOutUser(credentialManagerProvider.value, scope, onSignedOut) }
     }
@@ -507,7 +539,6 @@ private fun HisabKhataMain(
             Unit
         }
     }
-
     val navigateTo: (String) -> Unit = remember {
         { route ->
             visitedTabs[route] = true
@@ -515,9 +546,112 @@ private fun HisabKhataMain(
         }
     }
 
+    val onPrevMonth = remember(viewModel) { { viewModel.shiftMonth(-1) } }
+    val onNextMonth = remember(viewModel) { { viewModel.shiftMonth(1) } }
+    val onAddBank = remember(viewModel) {
+        { n: String, t: BankAccountType, bal: Double, c: String ->
+            viewModel.addBank(n, t, bal, c)
+        }
+    }
+    val onUpdateBank = remember(viewModel) {
+        { id: String, n: String, t: BankAccountType, bal: Double, c: String ->
+            viewModel.updateBank(id, n, t, bal, c)
+        }
+    }
+    val onDeleteBank = remember(viewModel) { { id: String -> viewModel.deleteBank(id) } }
+    val onAddCustomCategory = remember(viewModel) {
+        { name: String, cb: (String) -> Unit ->
+            viewModel.addCustomCategory(name, cb)
+        }
+    }
+    val onOpenEntry = remember(navigateTo) {
+        {
+            pendingEntryTabState.value = EntryTab.INCOME_EXPENSE
+            entryTabNonceState.intValue++
+            navigateTo("entry")
+        }
+    }
+    val onOpenMeals = remember(navigateTo) { { navigateTo("meals") } }
+    val onQuickAddMeal = remember(navigateTo) {
+        {
+            pendingEntryTabState.value = EntryTab.MEAL
+            entryTabNonceState.intValue++
+            navigateTo("entry")
+        }
+    }
+    val onQuickAddBajar = remember(navigateTo) {
+        {
+            pendingEntryTabState.value = EntryTab.BAJAR
+            entryTabNonceState.intValue++
+            navigateTo("entry")
+        }
+    }
+    val onSaveTx = remember(viewModel) {
+        { type: TransactionType, amt: Double, cat: String, bank: BankAccount?, note: String?, day: Long, done: () -> Unit ->
+            viewModel.addTransaction(type, amt, cat, bank, note, day, done)
+        }
+    }
+    val onSaveMeal = remember(viewModel) {
+        { day: Long, b: Double, l: Double, d: Double, note: String?, done: () -> Unit ->
+            viewModel.addMeal(day, b, l, d, note, done)
+        }
+    }
+    val onSaveBajar = remember(viewModel) {
+        { title: String, amt: Double, bank: BankAccount?, qty: String?, day: Long, done: () -> Unit ->
+            viewModel.addBajar(title, amt, bank, qty, day, done)
+        }
+    }
+    val onUpdateTx = remember(viewModel) {
+        { id: String, type: TransactionType, amt: Double, cat: String, bank: BankAccount?, note: String?, day: Long ->
+            viewModel.updateTransaction(id, type, amt, cat, bank, note, day)
+        }
+    }
+    val onDeleteTx = remember(viewModel) { { id: String -> viewModel.deleteTransaction(id) } }
+    val onUpdateMeal = remember(viewModel) {
+        { id: String, day: Long, b: Double, l: Double, d: Double, note: String? ->
+            viewModel.updateMeal(id, day, b, l, d, note)
+        }
+    }
+    val onDeleteMeal = remember(viewModel) { { id: String -> viewModel.deleteMeal(id) } }
+    val onUpdateBajar = remember(viewModel) {
+        { id: String, title: String, amt: Double, bank: BankAccount?, qty: String?, day: Long ->
+            viewModel.updateBajar(id, title, amt, bank, qty, day)
+        }
+    }
+    val onDeleteBajar = remember(viewModel) { { id: String -> viewModel.deleteBajar(id) } }
+    val onSaveTransfer = remember(viewModel) {
+        { from: BankAccount?, to: BankAccount?, amt: Double, note: String?, day: Long, done: () -> Unit ->
+            viewModel.addTransfer(from, to, amt, note, day, done)
+        }
+    }
+    val onUpdateTransfer = remember(viewModel) {
+        { id: String, from: BankAccount?, to: BankAccount?, amt: Double, note: String?, day: Long ->
+            viewModel.updateTransfer(id, from, to, amt, note, day)
+        }
+    }
+    val onDeleteTransfer = remember(viewModel) { { id: String -> viewModel.deleteTransfer(id) } }
+    val onSelectEpochDay = remember(viewModel) { { d: Long -> viewModel.setEpochDay(d) } }
+    val onShiftYear = remember(viewModel) { { delta: Int -> viewModel.shiftYear(delta) } }
+    val onSelectRangeStart = remember(viewModel) { { d: Long -> viewModel.setRangeStartEpochDay(d) } }
+    val onSelectRangeEnd = remember(viewModel) { { d: Long -> viewModel.setRangeEndEpochDay(d) } }
+    val onApplyPresetRange = remember(viewModel) { { start: Long, end: Long -> viewModel.setDateRange(start, end) } }
+    val onRefreshLedger = remember(viewModel) { { viewModel.refreshLedger() } }
+    val onShowMessage = remember(scope, snackbarHostState) {
+        { msg: String ->
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+            }
+            Unit
+        }
+    }
+
     TabBackHandler(
         currentRouteState = currentRouteState,
-        blockedByDialog = showSheetsDialog || drawerState.isOpen,
+        blockedByDialog = showSheetsDialogState.value ||
+            showMigrationDialogState.value ||
+            pendingMigrationState.value != null ||
+            drawerState.isOpen,
         onBackToDashboard = { currentRouteState.value = "dashboard" }
     )
 
@@ -525,351 +659,710 @@ private fun HisabKhataMain(
         scope.launch { drawerState.close() }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen,
-        drawerContent = {
-            AppNavigationDrawerContent(
-                userName = userName,
-                isDarkTheme = isDarkTheme,
-                currentLanguage = currentLanguage,
-                onToggleDarkTheme = onToggleDarkTheme,
-                onSelectLanguage = onSelectLanguage,
-                onOpenSheetsSync = onOpenSheetsDialog,
-                onCheckForUpdates = {
-                    onCheckForUpdates { statusMsg ->
-                        scope.launch {
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                            snackbarHostState.showSnackbar(statusMsg, duration = SnackbarDuration.Short)
-                        }
-                    }
-                },
-                onSignOut = onSignOut,
-                onCloseDrawer = { scope.launch { drawerState.close() } }
-            )
-        }
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
-
-            Scaffold(
-                snackbarHost = { InstantSnackbarHost(snackbarHostState) },
-                contentWindowInsets = WindowInsets.safeDrawing,
-                bottomBar = {
-                    if (!useRail) {
-                        AppBottomBar(
-                            currentRouteState = currentRouteState,
-                            onNavigate = navigateTo
+    CompositionLocalProvider(LocalAppSnackbarHostState provides snackbarHostState) {
+        ResponsiveRailHost { useRail ->
+            Box(modifier = Modifier.fillMaxSize()) {
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    gesturesEnabled = drawerState.isOpen,
+                    drawerContent = {
+                        AppNavigationDrawerContent(
+                            userName = userName,
+                            userEmail = userEmail,
+                            isDarkTheme = isDarkTheme,
+                            currentLanguage = currentLanguage,
+                            onToggleDarkTheme = onToggleDarkTheme,
+                            onSelectLanguage = onSelectLanguage,
+                            onOpenSheetsSync = onOpenSheetsDialog,
+                            onOpenMigrateAccount = onOpenMigrateAccount,
+                            onCheckForUpdates = {
+                                onCheckForUpdates { statusMsg ->
+                                    onShowMessage(statusMsg)
+                                }
+                            },
+                            onSignOut = onSignOut,
+                            onCloseDrawer = { scope.launch { drawerState.close() } }
                         )
                     }
-                }
-            ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .consumeWindowInsets(innerPadding)
-            ) {
-                if (useRail) {
-                    AppNavRail(
-                        currentRouteState = currentRouteState,
-                        onNavigate = navigateTo
-                    )
-                }
-
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxSize()) {
-                        when (val state = ledgerState) {
-                            is UiState.Loading -> {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator()
-                                }
-                            }
-                            is UiState.Error -> {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(24.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = "Could not sync ledger",
-                                            style = MaterialTheme.typography.titleLarge
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = state.message,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                        Spacer(modifier = Modifier.height(16.dp))
-                                        Button(
-                                            onClick = {
-                                                signOutUser(credentialManagerProvider.value, scope, onSignedOut)
-                                            }
-                                        ) {
-                                            Text("Sign Out & Retry")
-                                        }
-                                    }
-                                }
-                            }
-                            is UiState.Success -> {
-                                val bundle = state.data
-                                val onPrevMonth = remember(viewModel) { { viewModel.shiftMonth(-1) } }
-                                val onNextMonth = remember(viewModel) { { viewModel.shiftMonth(1) } }
-                                val onAddBank = remember(viewModel) {
-                                    { n: String, t: com.example.model.BankAccountType, bal: Double, c: String ->
-                                        viewModel.addBank(n, t, bal, c)
-                                    }
-                                }
-                                val onUpdateBank = remember(viewModel) {
-                                    { id: String, n: String, t: com.example.model.BankAccountType, bal: Double, c: String ->
-                                        viewModel.updateBank(id, n, t, bal, c)
-                                    }
-                                }
-                                val onOpenEntry = remember(navigateTo) {
-                                    {
-                                        pendingEntryTab = EntryTab.INCOME_EXPENSE
-                                        entryTabNonce++
-                                        navigateTo("entry")
-                                    }
-                                }
-                                val onOpenMeals = remember(navigateTo) { { navigateTo("meals") } }
-                                val onQuickAddMeal = remember(navigateTo) {
-                                    {
-                                        pendingEntryTab = EntryTab.MEAL
-                                        entryTabNonce++
-                                        navigateTo("entry")
-                                    }
-                                }
-                                val onQuickAddBajar = remember(navigateTo) {
-                                    {
-                                        pendingEntryTab = EntryTab.BAJAR
-                                        entryTabNonce++
-                                        navigateTo("entry")
-                                    }
-                                }
-                                val onSaveTx = remember(viewModel) {
-                                    { type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount?, note: String?, day: Long, done: () -> Unit ->
-                                        viewModel.addTransaction(type, amt, cat, bank, note, day, done)
-                                    }
-                                }
-                                val onSaveMeal = remember(viewModel) {
-                                    { day: Long, b: Double, l: Double, d: Double, note: String?, done: () -> Unit ->
-                                        viewModel.addMeal(day, b, l, d, note, done)
-                                    }
-                                }
-                                val onSaveBajar = remember(viewModel) {
-                                    { title: String, amt: Double, bank: com.example.model.BankAccount?, qty: String?, day: Long, done: () -> Unit ->
-                                        viewModel.addBajar(title, amt, bank, qty, day, done)
-                                    }
-                                }
-                                val onDeleteBank = remember(viewModel) { { id: String -> viewModel.deleteBank(id) } }
-                                val onUpdateTx = remember(viewModel) {
-                                    { id: String, type: com.example.model.TransactionType, amt: Double, cat: String, bank: com.example.model.BankAccount?, note: String?, day: Long ->
-                                        viewModel.updateTransaction(id, type, amt, cat, bank, note, day)
-                                    }
-                                }
-                                val onDeleteTx = remember(viewModel) { { id: String -> viewModel.deleteTransaction(id) } }
-                                val onUpdateMeal = remember(viewModel) {
-                                    { id: String, day: Long, b: Double, l: Double, d: Double, note: String? ->
-                                        viewModel.updateMeal(id, day, b, l, d, note)
-                                    }
-                                }
-                                val onDeleteMeal = remember(viewModel) { { id: String -> viewModel.deleteMeal(id) } }
-                                val onUpdateBajar = remember(viewModel) {
-                                    { id: String, title: String, amt: Double, bank: com.example.model.BankAccount?, qty: String?, day: Long ->
-                                        viewModel.updateBajar(id, title, amt, bank, qty, day)
-                                    }
-                                }
-                                val onDeleteBajar = remember(viewModel) { { id: String -> viewModel.deleteBajar(id) } }
-                                val onSaveTransfer = remember(viewModel) {
-                                    { from: com.example.model.BankAccount?, to: com.example.model.BankAccount?, amt: Double, note: String?, day: Long, done: () -> Unit ->
-                                        viewModel.addTransfer(from, to, amt, note, day, done)
-                                    }
-                                }
-                                val onUpdateTransfer = remember(viewModel) {
-                                    { id: String, from: com.example.model.BankAccount?, to: com.example.model.BankAccount?, amt: Double, note: String?, day: Long ->
-                                        viewModel.updateTransfer(id, from, to, amt, note, day)
-                                    }
-                                }
-                                val onDeleteTransfer = remember(viewModel) { { id: String -> viewModel.deleteTransfer(id) } }
-                                val onSelectEpochDay = remember(viewModel) { { d: Long -> viewModel.setEpochDay(d) } }
-                                val onShiftYear = remember(viewModel) { { delta: Int -> viewModel.shiftYear(delta) } }
-                                val onSelectRangeStart = remember(viewModel) { { d: Long -> viewModel.setRangeStartEpochDay(d) } }
-                                val onSelectRangeEnd = remember(viewModel) { { d: Long -> viewModel.setRangeEndEpochDay(d) } }
-                                val onApplyPresetRange = remember(viewModel) { { start: Long, end: Long -> viewModel.setDateRange(start, end) } }
-                                val onRefreshLedger = remember(viewModel) { { viewModel.refreshLedger() } }
-                                val onShowMessage = remember(scope, snackbarHostState) {
-                                    { msg: String ->
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
-                                        }
-                                        Unit
-                                    }
-                                }
-
-                                KeepAliveTabHost(
+                    Scaffold(
+                        snackbarHost = {},
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        bottomBar = {
+                            if (!useRail) {
+                                AppBottomBar(
                                     currentRouteState = currentRouteState,
-                                    visitedRoutes = visitedTabs,
-                                ) { route, isActive ->
-                                    when (route) {
-                                        "dashboard" -> {
-                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
-                                            val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
-                                            val latchedSheets = rememberLatchedValue(isActive, sheetsConfig.webAppUrl.isNotBlank())
-                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
-                                            DashboardScreen(
-                                                bundle = latchedBundle,
-                                                selectedYearMonth = latchedMonth,
-                                                userName = userName,
-                                                hasSheetsConfigured = latchedSheets,
-                                                isRefreshing = latchedRefreshing,
-                                                onRefresh = onRefreshLedger,
-                                                onPrevMonth = onPrevMonth,
-                                                onNextMonth = onNextMonth,
-                                                onAddBank = onAddBank,
-                                                onUpdateBank = onUpdateBank,
-                                                onOpenEntry = onOpenEntry,
-                                                onOpenMeals = onOpenMeals,
-                                                onOpenSheetsDialog = onOpenSheetsDialog,
-                                                onOpenMenu = onOpenNavigationMenu
-                                            )
-                                        }
+                                    onNavigate = navigateTo
+                                )
+                            }
+                        }
+                    ) { innerPadding ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .consumeWindowInsets(innerPadding)
+                        ) {
+                            if (useRail) {
+                                AppNavRail(
+                                    currentRouteState = currentRouteState,
+                                    onNavigate = navigateTo
+                                )
+                            }
 
-                                        "entry" -> {
-                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
-                                            val latchedBusy = rememberLatchedValue(isActive, isBusy)
-                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
-                                            val latchedInitialTab = rememberLatchedValue(isActive, pendingEntryTab)
-                                            val latchedNonce = rememberLatchedValue(isActive, entryTabNonce)
-                                            val latchedCategories = rememberLatchedValue(isActive, customCategories)
-                                            EntryScreen(
-                                                bundle = latchedBundle,
-                                                isBusy = latchedBusy,
-                                                isRefreshing = latchedRefreshing,
-                                                onRefresh = onRefreshLedger,
-                                                initialTab = latchedInitialTab,
-                                                entryTabNonce = latchedNonce,
-                                                customCategories = latchedCategories,
-                                                onAddCustomCategory = onAddCustomCategory,
-                                                onAddBank = onAddBank,
-                                                onSaveTransaction = onSaveTx,
-                                                onSaveMeal = onSaveMeal,
-                                                onSaveBajar = onSaveBajar,
-                                                onSaveTransfer = onSaveTransfer
-                                            )
-                                        }
-
-                                        "meals" -> {
-                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
-                                            val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
-                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
-                                            MealBajarScreen(
-                                                bundle = latchedBundle,
-                                                selectedYearMonth = latchedMonth,
-                                                isRefreshing = latchedRefreshing,
-                                                onRefresh = onRefreshLedger,
-                                                onPrevMonth = onPrevMonth,
-                                                onNextMonth = onNextMonth,
-                                                onQuickAddMeal = onQuickAddMeal,
-                                                onQuickAddBajar = onQuickAddBajar
-                                            )
-                                        }
-
-                                        "modify" -> {
-                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
-                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
-                                            val latchedCategories = rememberLatchedValue(isActive, customCategories)
-                                            ModifyScreen(
-                                                bundle = latchedBundle,
-                                                isRefreshing = latchedRefreshing,
-                                                onRefresh = onRefreshLedger,
-                                                customCategories = latchedCategories,
-                                                onAddCustomCategory = onAddCustomCategory,
-                                                onAddBank = onAddBank,
-                                                onUpdateBank = onUpdateBank,
-                                                onDeleteBank = onDeleteBank,
-                                                onUpdateTransaction = onUpdateTx,
-                                                onDeleteTransaction = onDeleteTx,
-                                                onUpdateMeal = onUpdateMeal,
-                                                onDeleteMeal = onDeleteMeal,
-                                                onUpdateBajar = onUpdateBajar,
-                                                onDeleteBajar = onDeleteBajar,
-                                                onUpdateTransfer = onUpdateTransfer,
-                                                onDeleteTransfer = onDeleteTransfer
-                                            )
-                                        }
-
-                                        "reports" -> {
-                                            val latchedBundle = rememberLatchedValue(isActive, bundle)
-                                            val latchedRefreshing = rememberLatchedValue(isActive, isRefreshing)
-                                            val latchedEpochDay = rememberLatchedValue(isActive, selectedEpochDay)
-                                            val latchedMonth = rememberLatchedValue(isActive, selectedYearMonth)
-                                            val latchedYear = rememberLatchedValue(isActive, selectedYear)
-                                            val latchedStart = rememberLatchedValue(isActive, rangeStartEpochDay)
-                                            val latchedEnd = rememberLatchedValue(isActive, rangeEndEpochDay)
-                                            ReportsScreen(
-                                                bundle = latchedBundle,
-                                                selectedEpochDay = latchedEpochDay,
-                                                selectedYearMonth = latchedMonth,
-                                                selectedYear = latchedYear,
-                                                rangeStartEpochDay = latchedStart,
-                                                rangeEndEpochDay = latchedEnd,
-                                                userName = userName,
-                                                isRefreshing = latchedRefreshing,
-                                                onRefresh = onRefreshLedger,
-                                                onSelectEpochDay = onSelectEpochDay,
-                                                onPrevMonth = onPrevMonth,
-                                                onNextMonth = onNextMonth,
-                                                onShiftYear = onShiftYear,
-                                                onSelectRangeStart = onSelectRangeStart,
-                                                onSelectRangeEnd = onSelectRangeEnd,
-                                                onApplyPresetRange = onApplyPresetRange,
-                                                onOpenSheetsDialog = onOpenSheetsDialog,
-                                                onShowMessage = onShowMessage
-                                            )
-                                        }
-                                    }
-                                }
-
-                                if (showSheetsDialog) {
-                                    GoogleSheetsSyncDialog(
-                                        config = sheetsConfig,
-                                        isBusy = isBusy,
-                                        onDismiss = { showSheetsDialog = false },
-                                        onSaveConfig = { url, auto -> viewModel.saveSheetsConfig(url, auto) },
-                                        onBackupNow = { url -> viewModel.backupToGoogleSheets(url) },
-                                        onRestoreNow = { url -> viewModel.restoreFromGoogleSheets(url) },
-                                        onExportCsv = {
-                                            ReportExporter.exportCsvAndShare(
-                                                context = context,
-                                                periodTitle = DateUtils.yearMonthToDisplay(selectedYearMonth),
-                                                transactions = bundle.transactions,
-                                                meals = bundle.meals,
-                                                bajar = bundle.bajar,
-                                                bankSummaries = bundle.bankSummaries,
-                                                transfers = bundle.transfers
-                                            )
-                                        }
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Box(modifier = Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+                                    LedgerContentHost(
+                                        ledgerStateHolder = ledgerStateHolder,
+                                        selectedYearMonthState = selectedYearMonthState,
+                                        selectedEpochDayState = selectedEpochDayState,
+                                        selectedYearState = selectedYearState,
+                                        rangeStartEpochDayState = rangeStartEpochDayState,
+                                        rangeEndEpochDayState = rangeEndEpochDayState,
+                                        isBusyState = isBusyState,
+                                        isRefreshingState = isRefreshingState,
+                                        hasSheetsConfiguredState = hasSheetsConfiguredState,
+                                        customCategoriesState = customCategoriesState,
+                                        pendingEntryTabState = pendingEntryTabState,
+                                        entryTabNonceState = entryTabNonceState,
+                                        currentRouteState = currentRouteState,
+                                        visitedTabs = visitedTabs,
+                                        userName = userName,
+                                        onSignOutRetry = onSignOut,
+                                        onRefresh = onRefreshLedger,
+                                        onPrevMonth = onPrevMonth,
+                                        onNextMonth = onNextMonth,
+                                        onAddBank = onAddBank,
+                                        onUpdateBank = onUpdateBank,
+                                        onDeleteBank = onDeleteBank,
+                                        onAddCustomCategory = onAddCustomCategory,
+                                        onOpenEntry = onOpenEntry,
+                                        onOpenMeals = onOpenMeals,
+                                        onQuickAddMeal = onQuickAddMeal,
+                                        onQuickAddBajar = onQuickAddBajar,
+                                        onSaveTx = onSaveTx,
+                                        onSaveMeal = onSaveMeal,
+                                        onSaveBajar = onSaveBajar,
+                                        onSaveTransfer = onSaveTransfer,
+                                        onUpdateTx = onUpdateTx,
+                                        onDeleteTx = onDeleteTx,
+                                        onUpdateMeal = onUpdateMeal,
+                                        onDeleteMeal = onDeleteMeal,
+                                        onUpdateBajar = onUpdateBajar,
+                                        onDeleteBajar = onDeleteBajar,
+                                        onUpdateTransfer = onUpdateTransfer,
+                                        onDeleteTransfer = onDeleteTransfer,
+                                        onSelectEpochDay = onSelectEpochDay,
+                                        onShiftYear = onShiftYear,
+                                        onSelectRangeStart = onSelectRangeStart,
+                                        onSelectRangeEnd = onSelectRangeEnd,
+                                        onApplyPresetRange = onApplyPresetRange,
+                                        onOpenSheetsDialog = onOpenSheetsDialog,
+                                        onOpenMenu = onOpenNavigationMenu,
+                                        onShowMessage = onShowMessage
                                     )
                                 }
                             }
                         }
                     }
                 }
+
+                // Always renders at root top z-order directly above the soft keyboard when IME is open
+                InstantFloatingSnackbarOverlay(
+                    hostState = snackbarHostState,
+                    bottomBarClearanceDp = if (useRail) 0.dp else 72.dp,
+                    manageTimeout = true,
+                    bannerTestTag = "instant_snackbar"
+                )
+            }
+        }
+
+        SheetsDialogHost(
+            showSheetsDialogState = showSheetsDialogState,
+            sheetsConfigState = sheetsConfigState,
+            isBusyState = isBusyState,
+            ledgerStateHolder = ledgerStateHolder,
+            selectedYearMonthState = selectedYearMonthState,
+            viewModel = viewModel
+        )
+
+        MigrationDialogHost(
+            currentUserId = currentUserId,
+            userName = userName,
+            userEmail = userEmail,
+            showMigrationDialogState = showMigrationDialogState,
+            pendingMigrationState = pendingMigrationState,
+            pendingMigrationOverwriteState = pendingMigrationOverwriteState,
+            ledgerStateHolder = ledgerStateHolder,
+            customCategoriesState = customCategoriesState,
+            migrationProgressState = migrationProgressState,
+            credentialManagerProvider = credentialManagerProvider,
+            migrationRepo = migrationRepo,
+            viewModel = viewModel,
+            onUserSwitched = onUserSwitched,
+            onShowMessage = onShowMessage
+        )
+    }
+}
+
+@Composable
+private fun ResponsiveRailHost(content: @Composable (useRail: Boolean) -> Unit) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+        content(useRail)
+    }
+}
+
+@Composable
+private fun SheetsDialogHost(
+    showSheetsDialogState: State<Boolean>,
+    sheetsConfigState: State<SheetsSyncConfig>,
+    isBusyState: State<Boolean>,
+    ledgerStateHolder: State<UiState<LedgerDataBundle>>,
+    selectedYearMonthState: State<String>,
+    viewModel: LedgerViewModel,
+) {
+    if (!showSheetsDialogState.value) return
+    val context = LocalContext.current
+    val bundle = (ledgerStateHolder.value as? UiState.Success)?.data ?: return
+    val showMutable = showSheetsDialogState as? androidx.compose.runtime.MutableState<Boolean>
+    GoogleSheetsSyncDialog(
+        config = sheetsConfigState.value,
+        isBusy = isBusyState.value,
+        onDismiss = { showMutable?.value = false },
+        onSaveConfig = { url, auto -> viewModel.saveSheetsConfig(url, auto) },
+        onBackupNow = { url -> viewModel.backupToGoogleSheets(url) },
+        onRestoreNow = { url -> viewModel.restoreFromGoogleSheets(url) },
+        onExportCsv = {
+            ReportExporter.exportCsvAndShare(
+                context = context,
+                periodTitle = DateUtils.yearMonthToDisplay(selectedYearMonthState.value),
+                transactions = bundle.transactions,
+                meals = bundle.meals,
+                bajar = bundle.bajar,
+                bankSummaries = bundle.bankSummaries,
+                transfers = bundle.transfers
+            )
+        }
+    )
+}
+
+@Composable
+private fun MigrationDialogHost(
+    currentUserId: String,
+    userName: String?,
+    userEmail: String?,
+    showMigrationDialogState: androidx.compose.runtime.MutableState<Boolean>,
+    pendingMigrationState: androidx.compose.runtime.MutableState<AccountMigrationPayload?>,
+    pendingMigrationOverwriteState: androidx.compose.runtime.MutableState<Boolean>,
+    ledgerStateHolder: State<UiState<LedgerDataBundle>>,
+    customCategoriesState: State<Set<String>>,
+    migrationProgressState: State<MigrationProgressState>,
+    credentialManagerProvider: Lazy<CredentialManager>,
+    migrationRepo: AccountMigrationRepository,
+    viewModel: LedgerViewModel,
+    onUserSwitched: (FirebaseUser) -> Unit,
+    onShowMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isPickingTargetAccount by remember { mutableStateOf(false) }
+    var isFileBusy by remember { mutableStateOf(false) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val payload = viewModel.buildMigrationPayload(userEmail, userName)
+        if (payload == null) {
+            onShowMessage("Ledger data is still loading.")
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            isFileBusy = true
+            val res = migrationRepo.exportPayloadToUri(uri, payload)
+            isFileBusy = false
+            res.fold(
+                onSuccess = { count -> onShowMessage("Exported $count records to backup file.") },
+                onFailure = { err -> onShowMessage(err.message ?: "Failed to export backup file.") }
+            )
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isFileBusy = true
+            val res = migrationRepo.readPayloadFromUri(uri)
+            isFileBusy = false
+            res.fold(
+                onSuccess = { payload ->
+                    showMigrationDialogState.value = false
+                    pendingMigrationOverwriteState.value = false
+                    pendingMigrationState.value = payload
+                },
+                onFailure = { err ->
+                    onShowMessage(err.message ?: "Could not read backup file.")
+                }
+            )
+        }
+    }
+
+    if (showMigrationDialogState.value) {
+        val bundle = (ledgerStateHolder.value as? UiState.Success)?.data
+        AccountMigrationDialog(
+            sourceEmail = userEmail,
+            sourceName = userName,
+            bankCount = bundle?.banks?.size ?: 0,
+            transactionCount = bundle?.transactions?.size ?: 0,
+            mealCount = bundle?.meals?.size ?: 0,
+            bajarCount = bundle?.bajar?.size ?: 0,
+            transferCount = bundle?.transfers?.size ?: 0,
+            customCategoryCount = customCategoriesState.value.size,
+            isPickingTargetAccount = isPickingTargetAccount,
+            isFileBusy = isFileBusy,
+            onDismiss = { showMigrationDialogState.value = false },
+            onChooseTargetGmail = { overwrite ->
+                scope.launch {
+                    isPickingTargetAccount = true
+                    val stageRes = viewModel.stageMigrationForAccountSwitch(userEmail, userName, overwrite)
+                    if (stageRes.isFailure) {
+                        isPickingTargetAccount = false
+                        onShowMessage(stageRes.exceptionOrNull()?.message ?: "Could not prepare migration data.")
+                        return@launch
+                    }
+                    pendingMigrationOverwriteState.value = overwrite
+                    pickTargetGoogleAccountAndSignIn(
+                        context = context,
+                        credentialManager = credentialManagerProvider.value,
+                        currentUid = currentUserId,
+                        currentEmail = userEmail,
+                        scope = scope,
+                        onSwitchedToTarget = { newUser ->
+                            isPickingTargetAccount = false
+                            showMigrationDialogState.value = false
+                            onUserSwitched(newUser)
+                        },
+                        onSameAccountSelected = {
+                            isPickingTargetAccount = false
+                            scope.launch { migrationRepo.clearPendingMigration() }
+                            onShowMessage("Selected the same Gmail account. Please choose a different Gmail.")
+                        },
+                        onCancelled = {
+                            isPickingTargetAccount = false
+                            scope.launch { migrationRepo.clearPendingMigration() }
+                        },
+                        onError = { errMsg ->
+                            isPickingTargetAccount = false
+                            scope.launch { migrationRepo.clearPendingMigration() }
+                            onShowMessage(errMsg)
+                        }
+                    )
+                }
+            },
+            onExportBackupFile = {
+                val todayIso = DateUtils.epochDayToIsoDate(DateUtils.todayEpochDay())
+                exportBackupLauncher.launch("hisabkhata_migration_${todayIso}.json")
+            },
+            onImportBackupFile = {
+                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
+        )
+    }
+
+    val pendingPayload = pendingMigrationState.value
+    if (pendingPayload != null) {
+        PendingMigrationConfirmDialog(
+            payload = pendingPayload,
+            targetEmail = userEmail,
+            targetName = userName,
+            initialOverwrite = pendingMigrationOverwriteState.value,
+            progress = migrationProgressState.value,
+            onConfirmMigrate = { overwrite ->
+                viewModel.executeMigrationPayload(
+                    payload = pendingPayload,
+                    overwriteExisting = overwrite,
+                    onCompleted = { success ->
+                        if (success) {
+                            pendingMigrationState.value = null
+                        }
+                    }
+                )
+            },
+            onCancel = {
+                pendingMigrationState.value = null
+                scope.launch { migrationRepo.clearPendingMigration() }
+            }
+        )
+    }
+}
+
+@Composable
+private fun LedgerContentHost(
+    ledgerStateHolder: State<UiState<LedgerDataBundle>>,
+    selectedYearMonthState: State<String>,
+    selectedEpochDayState: State<Long>,
+    selectedYearState: State<Long>,
+    rangeStartEpochDayState: State<Long>,
+    rangeEndEpochDayState: State<Long>,
+    isBusyState: State<Boolean>,
+    isRefreshingState: State<Boolean>,
+    hasSheetsConfiguredState: State<Boolean>,
+    customCategoriesState: State<Set<String>>,
+    pendingEntryTabState: State<EntryTab>,
+    entryTabNonceState: State<Int>,
+    currentRouteState: State<String>,
+    visitedTabs: Map<String, Boolean>,
+    userName: String?,
+    onSignOutRetry: () -> Unit,
+    onRefresh: () -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onAddBank: (String, BankAccountType, Double, String) -> Unit,
+    onUpdateBank: (String, String, BankAccountType, Double, String) -> Unit,
+    onDeleteBank: (String) -> Unit,
+    onAddCustomCategory: (String, (String) -> Unit) -> Unit,
+    onOpenEntry: () -> Unit,
+    onOpenMeals: () -> Unit,
+    onQuickAddMeal: () -> Unit,
+    onQuickAddBajar: () -> Unit,
+    onSaveTx: (TransactionType, Double, String, BankAccount?, String?, Long, () -> Unit) -> Unit,
+    onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
+    onSaveBajar: (String, Double, BankAccount?, String?, Long, () -> Unit) -> Unit,
+    onSaveTransfer: (BankAccount?, BankAccount?, Double, String?, Long, () -> Unit) -> Unit,
+    onUpdateTx: (String, TransactionType, Double, String, BankAccount?, String?, Long) -> Unit,
+    onDeleteTx: (String) -> Unit,
+    onUpdateMeal: (String, Long, Double, Double, Double, String?) -> Unit,
+    onDeleteMeal: (String) -> Unit,
+    onUpdateBajar: (String, String, Double, BankAccount?, String?, Long) -> Unit,
+    onDeleteBajar: (String) -> Unit,
+    onUpdateTransfer: (String, BankAccount?, BankAccount?, Double, String?, Long) -> Unit,
+    onDeleteTransfer: (String) -> Unit,
+    onSelectEpochDay: (Long) -> Unit,
+    onShiftYear: (Int) -> Unit,
+    onSelectRangeStart: (Long) -> Unit,
+    onSelectRangeEnd: (Long) -> Unit,
+    onApplyPresetRange: (Long, Long) -> Unit,
+    onOpenSheetsDialog: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onShowMessage: (String) -> Unit,
+) {
+    when (val state = ledgerStateHolder.value) {
+        is UiState.Loading -> {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        }
+        is UiState.Error -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Could not sync ledger",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onSignOutRetry) {
+                        Text("Sign Out & Retry")
+                    }
+                }
+            }
+        }
+        is UiState.Success -> {
+            val bundleState = remember(ledgerStateHolder) {
+                derivedStateOf {
+                    (ledgerStateHolder.value as? UiState.Success)?.data ?: state.data
+                }
+            }
+            KeepAliveTabHost(
+                currentRouteState = currentRouteState,
+                visitedRoutes = visitedTabs
+            ) { route, isActive ->
+                when (route) {
+                    "dashboard" -> DashboardTabSlot(
+                        isActive = isActive,
+                        bundleState = bundleState,
+                        monthState = selectedYearMonthState,
+                        hasSheetsConfiguredState = hasSheetsConfiguredState,
+                        isRefreshingState = isRefreshingState,
+                        userName = userName,
+                        onRefresh = onRefresh,
+                        onPrevMonth = onPrevMonth,
+                        onNextMonth = onNextMonth,
+                        onAddBank = onAddBank,
+                        onUpdateBank = onUpdateBank,
+                        onOpenEntry = onOpenEntry,
+                        onOpenMeals = onOpenMeals,
+                        onOpenSheetsDialog = onOpenSheetsDialog,
+                        onOpenMenu = onOpenMenu
+                    )
+                    "entry" -> EntryTabSlot(
+                        isActive = isActive,
+                        bundleState = bundleState,
+                        isBusyState = isBusyState,
+                        isRefreshingState = isRefreshingState,
+                        initialTabState = pendingEntryTabState,
+                        nonceState = entryTabNonceState,
+                        customCategoriesState = customCategoriesState,
+                        onRefresh = onRefresh,
+                        onAddCustomCategory = onAddCustomCategory,
+                        onAddBank = onAddBank,
+                        onSaveTx = onSaveTx,
+                        onSaveMeal = onSaveMeal,
+                        onSaveBajar = onSaveBajar,
+                        onSaveTransfer = onSaveTransfer
+                    )
+                    "meals" -> MealBajarTabSlot(
+                        isActive = isActive,
+                        bundleState = bundleState,
+                        monthState = selectedYearMonthState,
+                        isRefreshingState = isRefreshingState,
+                        onRefresh = onRefresh,
+                        onPrevMonth = onPrevMonth,
+                        onNextMonth = onNextMonth,
+                        onQuickAddMeal = onQuickAddMeal,
+                        onQuickAddBajar = onQuickAddBajar
+                    )
+                    "modify" -> ModifyTabSlot(
+                        isActive = isActive,
+                        bundleState = bundleState,
+                        isRefreshingState = isRefreshingState,
+                        customCategoriesState = customCategoriesState,
+                        onRefresh = onRefresh,
+                        onAddCustomCategory = onAddCustomCategory,
+                        onAddBank = onAddBank,
+                        onUpdateBank = onUpdateBank,
+                        onDeleteBank = onDeleteBank,
+                        onUpdateTx = onUpdateTx,
+                        onDeleteTx = onDeleteTx,
+                        onUpdateMeal = onUpdateMeal,
+                        onDeleteMeal = onDeleteMeal,
+                        onUpdateBajar = onUpdateBajar,
+                        onDeleteBajar = onDeleteBajar,
+                        onUpdateTransfer = onUpdateTransfer,
+                        onDeleteTransfer = onDeleteTransfer
+                    )
+                    "reports" -> ReportsTabSlot(
+                        isActive = isActive,
+                        bundleState = bundleState,
+                        isRefreshingState = isRefreshingState,
+                        epochDayState = selectedEpochDayState,
+                        monthState = selectedYearMonthState,
+                        yearState = selectedYearState,
+                        rangeStartState = rangeStartEpochDayState,
+                        rangeEndState = rangeEndEpochDayState,
+                        userName = userName,
+                        onRefresh = onRefresh,
+                        onSelectEpochDay = onSelectEpochDay,
+                        onPrevMonth = onPrevMonth,
+                        onNextMonth = onNextMonth,
+                        onShiftYear = onShiftYear,
+                        onSelectRangeStart = onSelectRangeStart,
+                        onSelectRangeEnd = onSelectRangeEnd,
+                        onApplyPresetRange = onApplyPresetRange,
+                        onOpenSheetsDialog = onOpenSheetsDialog,
+                        onShowMessage = onShowMessage
+                    )
+                }
             }
         }
     }
-    }
+}
+
+@Composable
+private fun DashboardTabSlot(
+    isActive: Boolean,
+    bundleState: State<LedgerDataBundle>,
+    monthState: State<String>,
+    hasSheetsConfiguredState: State<Boolean>,
+    isRefreshingState: State<Boolean>,
+    userName: String?,
+    onRefresh: () -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onAddBank: (String, BankAccountType, Double, String) -> Unit,
+    onUpdateBank: (String, String, BankAccountType, Double, String) -> Unit,
+    onOpenEntry: () -> Unit,
+    onOpenMeals: () -> Unit,
+    onOpenSheetsDialog: () -> Unit,
+    onOpenMenu: () -> Unit,
+) {
+    DashboardScreen(
+        bundle = rememberLatchedState(isActive, bundleState),
+        selectedYearMonth = rememberLatchedState(isActive, monthState),
+        userName = userName,
+        hasSheetsConfigured = rememberLatchedState(isActive, hasSheetsConfiguredState),
+        isRefreshing = rememberLatchedState(isActive, isRefreshingState),
+        onRefresh = onRefresh,
+        onPrevMonth = onPrevMonth,
+        onNextMonth = onNextMonth,
+        onAddBank = onAddBank,
+        onUpdateBank = onUpdateBank,
+        onOpenEntry = onOpenEntry,
+        onOpenMeals = onOpenMeals,
+        onOpenSheetsDialog = onOpenSheetsDialog,
+        onOpenMenu = onOpenMenu
+    )
+}
+
+@Composable
+private fun EntryTabSlot(
+    isActive: Boolean,
+    bundleState: State<LedgerDataBundle>,
+    isBusyState: State<Boolean>,
+    isRefreshingState: State<Boolean>,
+    initialTabState: State<EntryTab>,
+    nonceState: State<Int>,
+    customCategoriesState: State<Set<String>>,
+    onRefresh: () -> Unit,
+    onAddCustomCategory: (String, (String) -> Unit) -> Unit,
+    onAddBank: (String, BankAccountType, Double, String) -> Unit,
+    onSaveTx: (TransactionType, Double, String, BankAccount?, String?, Long, () -> Unit) -> Unit,
+    onSaveMeal: (Long, Double, Double, Double, String?, () -> Unit) -> Unit,
+    onSaveBajar: (String, Double, BankAccount?, String?, Long, () -> Unit) -> Unit,
+    onSaveTransfer: (BankAccount?, BankAccount?, Double, String?, Long, () -> Unit) -> Unit,
+) {
+    EntryScreen(
+        bundle = rememberLatchedState(isActive, bundleState),
+        isBusy = rememberLatchedState(isActive, isBusyState),
+        isRefreshing = rememberLatchedState(isActive, isRefreshingState),
+        onRefresh = onRefresh,
+        initialTab = rememberLatchedState(isActive, initialTabState),
+        entryTabNonce = rememberLatchedState(isActive, nonceState),
+        customCategories = rememberLatchedState(isActive, customCategoriesState),
+        onAddCustomCategory = onAddCustomCategory,
+        onAddBank = onAddBank,
+        onSaveTransaction = onSaveTx,
+        onSaveMeal = onSaveMeal,
+        onSaveBajar = onSaveBajar,
+        onSaveTransfer = onSaveTransfer
+    )
+}
+
+@Composable
+private fun MealBajarTabSlot(
+    isActive: Boolean,
+    bundleState: State<LedgerDataBundle>,
+    monthState: State<String>,
+    isRefreshingState: State<Boolean>,
+    onRefresh: () -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onQuickAddMeal: () -> Unit,
+    onQuickAddBajar: () -> Unit,
+) {
+    MealBajarScreen(
+        bundle = rememberLatchedState(isActive, bundleState),
+        selectedYearMonth = rememberLatchedState(isActive, monthState),
+        isRefreshing = rememberLatchedState(isActive, isRefreshingState),
+        onRefresh = onRefresh,
+        onPrevMonth = onPrevMonth,
+        onNextMonth = onNextMonth,
+        onQuickAddMeal = onQuickAddMeal,
+        onQuickAddBajar = onQuickAddBajar
+    )
+}
+
+@Composable
+private fun ModifyTabSlot(
+    isActive: Boolean,
+    bundleState: State<LedgerDataBundle>,
+    isRefreshingState: State<Boolean>,
+    customCategoriesState: State<Set<String>>,
+    onRefresh: () -> Unit,
+    onAddCustomCategory: (String, (String) -> Unit) -> Unit,
+    onAddBank: (String, BankAccountType, Double, String) -> Unit,
+    onUpdateBank: (String, String, BankAccountType, Double, String) -> Unit,
+    onDeleteBank: (String) -> Unit,
+    onUpdateTx: (String, TransactionType, Double, String, BankAccount?, String?, Long) -> Unit,
+    onDeleteTx: (String) -> Unit,
+    onUpdateMeal: (String, Long, Double, Double, Double, String?) -> Unit,
+    onDeleteMeal: (String) -> Unit,
+    onUpdateBajar: (String, String, Double, BankAccount?, String?, Long) -> Unit,
+    onDeleteBajar: (String) -> Unit,
+    onUpdateTransfer: (String, BankAccount?, BankAccount?, Double, String?, Long) -> Unit,
+    onDeleteTransfer: (String) -> Unit,
+) {
+    ModifyScreen(
+        bundle = rememberLatchedState(isActive, bundleState),
+        isRefreshing = rememberLatchedState(isActive, isRefreshingState),
+        onRefresh = onRefresh,
+        customCategories = rememberLatchedState(isActive, customCategoriesState),
+        onAddCustomCategory = onAddCustomCategory,
+        onAddBank = onAddBank,
+        onUpdateBank = onUpdateBank,
+        onDeleteBank = onDeleteBank,
+        onUpdateTransaction = onUpdateTx,
+        onDeleteTransaction = onDeleteTx,
+        onUpdateMeal = onUpdateMeal,
+        onDeleteMeal = onDeleteMeal,
+        onUpdateBajar = onUpdateBajar,
+        onDeleteBajar = onDeleteBajar,
+        onUpdateTransfer = onUpdateTransfer,
+        onDeleteTransfer = onDeleteTransfer
+    )
+}
+
+@Composable
+private fun ReportsTabSlot(
+    isActive: Boolean,
+    bundleState: State<LedgerDataBundle>,
+    isRefreshingState: State<Boolean>,
+    epochDayState: State<Long>,
+    monthState: State<String>,
+    yearState: State<Long>,
+    rangeStartState: State<Long>,
+    rangeEndState: State<Long>,
+    userName: String?,
+    onRefresh: () -> Unit,
+    onSelectEpochDay: (Long) -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onShiftYear: (Int) -> Unit,
+    onSelectRangeStart: (Long) -> Unit,
+    onSelectRangeEnd: (Long) -> Unit,
+    onApplyPresetRange: (Long, Long) -> Unit,
+    onOpenSheetsDialog: () -> Unit,
+    onShowMessage: (String) -> Unit,
+) {
+    ReportsScreen(
+        bundle = rememberLatchedState(isActive, bundleState),
+        selectedEpochDay = rememberLatchedState(isActive, epochDayState),
+        selectedYearMonth = rememberLatchedState(isActive, monthState),
+        selectedYear = rememberLatchedState(isActive, yearState),
+        rangeStartEpochDay = rememberLatchedState(isActive, rangeStartState),
+        rangeEndEpochDay = rememberLatchedState(isActive, rangeEndState),
+        userName = userName,
+        isRefreshing = rememberLatchedState(isActive, isRefreshingState),
+        onRefresh = onRefresh,
+        onSelectEpochDay = onSelectEpochDay,
+        onPrevMonth = onPrevMonth,
+        onNextMonth = onNextMonth,
+        onShiftYear = onShiftYear,
+        onSelectRangeStart = onSelectRangeStart,
+        onSelectRangeEnd = onSelectRangeEnd,
+        onApplyPresetRange = onApplyPresetRange,
+        onOpenSheetsDialog = onOpenSheetsDialog,
+        onShowMessage = onShowMessage
+    )
 }
 
 @Composable
@@ -888,34 +1381,12 @@ private fun TabBackHandler(
 private class ValueLatch<T>(var value: T)
 
 @Composable
-private fun <T> rememberLatchedValue(isActive: Boolean, latest: T): T {
-    val latch = remember { ValueLatch(latest) }
+private fun <T> rememberLatchedState(isActive: Boolean, source: State<T>): T {
+    val latch = remember { ValueLatch(source.value) }
     if (isActive) {
-        latch.value = latest
+        latch.value = source.value
     }
     return latch.value
-}
-
-@Composable
-private fun InstantSnackbarHost(hostState: SnackbarHostState) {
-    val current = hostState.currentSnackbarData ?: return
-    LaunchedEffect(current) {
-        val timeoutMillis = when (current.visuals.duration) {
-            SnackbarDuration.Indefinite -> Long.MAX_VALUE
-            SnackbarDuration.Long -> 3200L
-            SnackbarDuration.Short -> 1800L
-        }
-        if (timeoutMillis < Long.MAX_VALUE) {
-            delay(timeoutMillis)
-            current.dismiss()
-        }
-    }
-    Snackbar(
-        snackbarData = current,
-        modifier = Modifier
-            .padding(12.dp)
-            .clickable { current.dismiss() }
-    )
 }
 
 @Composable

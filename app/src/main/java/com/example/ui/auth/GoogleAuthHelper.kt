@@ -188,6 +188,110 @@ fun onGoogleSignInClicked(
     }
 }
 
+fun pickTargetGoogleAccountAndSignIn(
+    context: Context,
+    credentialManager: CredentialManager,
+    currentUid: String,
+    currentEmail: String?,
+    scope: CoroutineScope,
+    onSwitchedToTarget: (com.google.firebase.auth.FirebaseUser) -> Unit,
+    onSameAccountSelected: () -> Unit,
+    onCancelled: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        onError("Google Sign-In configuration missing: default_web_client_id not found")
+        return
+    }
+    scope.launch {
+        try {
+            val activity = context.findActivity()
+                ?: throw IllegalStateException("Activity context required for Google account picker")
+
+            // Clear only the Credential Manager sticky hint so all Google accounts can be chosen cleanly.
+            runCatching {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            }
+
+            val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+
+            var cred: androidx.credentials.Credential? = null
+            var lastCancellationEx: GetCredentialCancellationException? = null
+
+            try {
+                cred = credentialManager.getCredential(activity, request).credential
+            } catch (e: GetCredentialCancellationException) {
+                lastCancellationEx = e
+                Log.w("Auth", "Target account GetSignInWithGoogleOption cancelled/failed: ${e.message}")
+                if (e.message?.contains("16") == true || e.message?.contains("reauth", ignoreCase = true) == true) {
+                    try {
+                        val fallbackOption = GetGoogleIdOption.Builder()
+                            .setFilterByAuthorizedAccounts(false)
+                            .setServerClientId(clientId)
+                            .setAutoSelectEnabled(false)
+                            .build()
+                        val fallbackRequest = GetCredentialRequest.Builder()
+                            .addCredentialOption(fallbackOption)
+                            .build()
+                        cred = credentialManager.getCredential(activity, fallbackRequest).credential
+                        lastCancellationEx = null
+                    } catch (e2: GetCredentialCancellationException) {
+                        lastCancellationEx = e2
+                        Log.w("Auth", "Target account fallback GetGoogleIdOption cancelled: ${e2.message}")
+                    }
+                }
+            }
+
+            if (lastCancellationEx != null) {
+                val msg = lastCancellationEx.message
+                if (isConfigErrorCancellation(msg)) {
+                    onError(
+                        "Google Sign-In configuration error ($msg). Please rebuild the APK with the repository debug.keystore."
+                    )
+                } else {
+                    onCancelled()
+                }
+                return@launch
+            }
+
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+                if (!currentEmail.isNullOrBlank() && googleCred.id.equals(currentEmail, ignoreCase = true)) {
+                    onSameAccountSelected()
+                    return@launch
+                }
+                val result = Firebase.auth.signInWithCredential(
+                    GoogleAuthProvider.getCredential(googleCred.idToken, null)
+                ).await()
+                val switchedUser = result.user ?: Firebase.auth.currentUser
+                when {
+                    switchedUser == null -> onError("Target account sign-in failed to create session.")
+                    switchedUser.uid == currentUid -> onSameAccountSelected()
+                    else -> onSwitchedToTarget(switchedUser)
+                }
+            } else {
+                onError("Unexpected credential type returned.")
+            }
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credentials available for migration", e)
+            onError("No other Google account found on this device. Add another Google account in Settings first.")
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Target account credential error", e)
+            onError(e.errorMessage?.toString() ?: e.localizedMessage ?: "Account selection failed")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Auth", "Target account switch failed", e)
+            onError(e.localizedMessage ?: "Account migration sign-in failed")
+        }
+    }
+}
+
 fun signOutUser(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
