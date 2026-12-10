@@ -661,11 +661,12 @@ fun DashboardScreen(
                     }
                 }
             } else {
+                val horizontalFling = rememberSilkyFlingBehavior()
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(bankScrollState, flingBehavior = silkyFling)
+                        .horizontalScroll(bankScrollState, flingBehavior = horizontalFling)
                 ) {
                     bankCardItems.forEach { item ->
                         key(item.bank.id) {

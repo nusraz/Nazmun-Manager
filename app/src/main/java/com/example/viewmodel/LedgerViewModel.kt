@@ -474,9 +474,9 @@ class LedgerViewModel(
         val nextPatch = transform(prevPatch)
         if (nextPatch == prevPatch) return
         _optimisticPatch.value = nextPatch
-        val remote = _remoteBundle.value
-        if (remote != null) {
-            val nextBundle = applyOptimisticLedgerPatch(remote, nextPatch)
+        val base = _remoteBundle.value ?: currentBundleOrNull()
+        if (base != null) {
+            val nextBundle = applyOptimisticLedgerPatch(base, nextPatch)
             if (nextBundle != currentBundleOrNull()) {
                 _ledgerState.value = UiState.Success(nextBundle)
             }
@@ -556,12 +556,12 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(addedBanks = it.addedBanks + optimisticBank) }
         onDone()
+        _messages.tryEmit("Bank added")
 
         viewModelScope.launch {
             val res = repository.addBank(name, accountType, openingBalance, accentColorKey, presetId = docId)
             res.fold(
                 onSuccess = {
-                    _messages.tryEmit("Bank added")
                     schedulePatchCleanup { p -> p.copy(addedBanks = p.addedBanks.filterNot { b -> b.id == docId }) }
                 },
                 onFailure = { err ->
@@ -592,12 +592,12 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(updatedBanks = it.updatedBanks + (bankId to patched)) }
         onDone()
+        _messages.tryEmit("Bank updated")
 
         viewModelScope.launch {
             val res = repository.updateBank(bankId, name, accountType, openingBalance, accentColorKey)
             res.fold(
                 onSuccess = {
-                    _messages.tryEmit("Bank updated")
                     schedulePatchCleanup { p -> p.copy(updatedBanks = p.updatedBanks - bankId) }
                 },
                 onFailure = { err ->
@@ -610,11 +610,11 @@ class LedgerViewModel(
 
     fun deleteBank(bankId: String) {
         updateOptimistic { it.copy(deletedBankIds = it.deletedBankIds + bankId) }
+        _messages.tryEmit("Bank deleted")
         viewModelScope.launch {
             val res = repository.deleteBank(bankId)
             res.fold(
                 onSuccess = {
-                    _messages.tryEmit("Bank deleted")
                     schedulePatchCleanup { p -> p.copy(deletedBankIds = p.deletedBankIds - bankId) }
                 },
                 onFailure = { err ->
@@ -663,6 +663,7 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(addedTxs = it.addedTxs + optimisticTx) }
         onDone()
+        _messages.tryEmit("${type.label} saved")
 
         viewModelScope.launch {
             val res = repository.addTransaction(
@@ -678,7 +679,6 @@ class LedgerViewModel(
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("${type.label} saved")
                     schedulePatchCleanup { p -> p.copy(addedTxs = p.addedTxs.filterNot { tx -> tx.id == docId }) }
                 },
                 onFailure = { err ->
@@ -722,6 +722,7 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(updatedTxs = it.updatedTxs + (transactionId to patched)) }
         onDone()
+        _messages.tryEmit("Entry updated")
 
         viewModelScope.launch {
             val res = repository.updateTransaction(
@@ -737,7 +738,6 @@ class LedgerViewModel(
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Entry updated")
                     schedulePatchCleanup { p -> p.copy(updatedTxs = p.updatedTxs - transactionId) }
                 },
                 onFailure = { err ->
@@ -750,12 +750,12 @@ class LedgerViewModel(
 
     fun deleteTransaction(transactionId: String) {
         updateOptimistic { it.copy(deletedTxIds = it.deletedTxIds + transactionId) }
+        _messages.tryEmit("Entry deleted")
         viewModelScope.launch {
             val res = repository.deleteTransaction(transactionId)
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Entry deleted")
                     schedulePatchCleanup { p -> p.copy(deletedTxIds = p.deletedTxIds - transactionId) }
                 },
                 onFailure = { err ->
@@ -796,13 +796,13 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(addedMeals = it.addedMeals + optimisticMeal) }
         onDone()
+        _messages.tryEmit("Meal hishab saved")
 
         viewModelScope.launch {
             val res = repository.addMeal(dateEpochDay, breakfast, lunch, dinner, note, presetId = docId)
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Meal hishab saved")
                     schedulePatchCleanup { p -> p.copy(addedMeals = p.addedMeals.filterNot { m -> m.id == docId }) }
                 },
                 onFailure = { err ->
@@ -837,13 +837,13 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(updatedMeals = it.updatedMeals + (mealId to patched)) }
         onDone()
+        _messages.tryEmit("Meal updated")
 
         viewModelScope.launch {
             val res = repository.updateMeal(mealId, dateEpochDay, breakfast, lunch, dinner, note)
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Meal updated")
                     schedulePatchCleanup { p -> p.copy(updatedMeals = p.updatedMeals - mealId) }
                 },
                 onFailure = { err ->
@@ -856,12 +856,12 @@ class LedgerViewModel(
 
     fun deleteMeal(mealId: String) {
         updateOptimistic { it.copy(deletedMealIds = it.deletedMealIds + mealId) }
+        _messages.tryEmit("Meal deleted")
         viewModelScope.launch {
             val res = repository.deleteMeal(mealId)
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Meal deleted")
                     schedulePatchCleanup { p -> p.copy(deletedMealIds = p.deletedMealIds - mealId) }
                 },
                 onFailure = { err ->
@@ -908,6 +908,7 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(addedBajar = it.addedBajar + optimisticBajar) }
         onDone()
+        _messages.tryEmit("Bajar expense saved")
 
         viewModelScope.launch {
             val res = repository.addBajar(
@@ -922,7 +923,6 @@ class LedgerViewModel(
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Bajar expense saved")
                     schedulePatchCleanup { p -> p.copy(addedBajar = p.addedBajar.filterNot { b -> b.id == docId }) }
                 },
                 onFailure = { err ->
@@ -964,6 +964,7 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(updatedBajar = it.updatedBajar + (bajarId to patched)) }
         onDone()
+        _messages.tryEmit("Bajar updated")
 
         viewModelScope.launch {
             val res = repository.updateBajar(
@@ -978,7 +979,6 @@ class LedgerViewModel(
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Bajar updated")
                     schedulePatchCleanup { p -> p.copy(updatedBajar = p.updatedBajar - bajarId) }
                 },
                 onFailure = { err ->
@@ -991,12 +991,12 @@ class LedgerViewModel(
 
     fun deleteBajar(bajarId: String) {
         updateOptimistic { it.copy(deletedBajarIds = it.deletedBajarIds + bajarId) }
+        _messages.tryEmit("Bajar deleted")
         viewModelScope.launch {
             val res = repository.deleteBajar(bajarId)
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Bajar deleted")
                     schedulePatchCleanup { p -> p.copy(deletedBajarIds = p.deletedBajarIds - bajarId) }
                 },
                 onFailure = { err ->
@@ -1045,6 +1045,7 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(addedTransfers = it.addedTransfers + optimisticTransfer) }
         onDone()
+        _messages.tryEmit("Transfer saved")
 
         viewModelScope.launch {
             val res = repository.addTransfer(
@@ -1060,7 +1061,6 @@ class LedgerViewModel(
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Transfer saved")
                     schedulePatchCleanup { p -> p.copy(addedTransfers = p.addedTransfers.filterNot { tr -> tr.id == docId }) }
                 },
                 onFailure = { err ->
@@ -1104,6 +1104,7 @@ class LedgerViewModel(
         )
         updateOptimistic { it.copy(updatedTransfers = it.updatedTransfers + (transferId to patched)) }
         onDone()
+        _messages.tryEmit("Transfer updated")
 
         viewModelScope.launch {
             val res = repository.updateTransfer(
@@ -1119,7 +1120,6 @@ class LedgerViewModel(
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Transfer updated")
                     schedulePatchCleanup { p -> p.copy(updatedTransfers = p.updatedTransfers - transferId) }
                 },
                 onFailure = { err ->
@@ -1132,12 +1132,12 @@ class LedgerViewModel(
 
     fun deleteTransfer(transferId: String) {
         updateOptimistic { it.copy(deletedTransferIds = it.deletedTransferIds + transferId) }
+        _messages.tryEmit("Transfer deleted")
         viewModelScope.launch {
             val res = repository.deleteTransfer(transferId)
             res.fold(
                 onSuccess = {
                     triggerAutoSyncIfEnabled()
-                    _messages.tryEmit("Transfer deleted")
                     schedulePatchCleanup { p -> p.copy(deletedTransferIds = p.deletedTransferIds - transferId) }
                 },
                 onFailure = { err ->

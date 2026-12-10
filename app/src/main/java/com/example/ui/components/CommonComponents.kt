@@ -477,6 +477,10 @@ fun BankSelectorStrip(
         } else {
             val bankStripScroll = rememberScrollState()
             val silkyFling = rememberSilkyFlingBehavior()
+            val cardShape = remember { RoundedCornerShape(16.dp) }
+            val surfaceColor = MaterialTheme.colorScheme.surface
+            val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+            val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -487,58 +491,63 @@ fun BankSelectorStrip(
                     key(summary.bank.id) {
                         val isSelected = summary.bank.id == selectedBankId
                         val (accentStart, _) = bankAccentColors(summary.bank.accentColorKey)
-                        Surface(
-                            color = if (isSelected) accentStart else MaterialTheme.colorScheme.surface,
-                            contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) accentStart else MaterialTheme.colorScheme.outlineVariant
-                            ),
+                        Column(
                             modifier = Modifier
                                 .width(156.dp)
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable(role = Role.Button) { onSelectBank(summary.bank) }
+                                .clip(cardShape)
+                                .fastRoundedCard(
+                                    backgroundColor = if (isSelected) accentStart else surfaceColor,
+                                    borderColor = if (isSelected) accentStart else outlineVariantColor,
+                                    cornerRadiusDp = 16.dp,
+                                    borderWidthDp = if (isSelected) 2.dp else 1.dp,
+                                )
+                                .clickable(
+                                    interactionSource = null,
+                                    indication = InstantPressIndication,
+                                    role = Role.Button,
+                                ) { onSelectBank(summary.bank) }
                                 .testTag("select_bank_${summary.bank.id}")
+                                .padding(12.dp)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = bankTypeIcon(summary.bank.accountType),
+                                    contentDescription = summary.bank.accountType,
+                                    tint = if (isSelected) Color.White else accentStart,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (isSelected) {
                                     Icon(
-                                        imageVector = bankTypeIcon(summary.bank.accountType),
-                                        contentDescription = summary.bank.accountType,
-                                        tint = if (isSelected) Color.White else accentStart,
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = "Selected",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = summary.bank.name,
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                AutoFitAmountText(
-                                    text = DateUtils.formatMoney(summary.currentBalance),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = if (isSelected) Color.White.copy(alpha = 0.95f) else accentStart,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FastText(
+                                text = summary.bank.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isSelected) Color.White else onSurfaceColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            AutoFitAmountText(
+                                text = DateUtils.formatMoney(summary.currentBalance),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (isSelected) Color.White.copy(alpha = 0.95f) else accentStart,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
@@ -665,7 +674,7 @@ fun AddEditBankDialog(
                 Text(strings.cancelLabel)
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Button(
+            InstantActionButton(
                 onClick = {
                     val cleanName = name.trim()
                     val bal = balanceText.toDoubleOrNull()
@@ -676,6 +685,9 @@ fun AddEditBankDialog(
                         else -> onSave(cleanName, selectedType, bal, selectedColor)
                     }
                 },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                cornerRadiusDp = 999.dp,
                 modifier = Modifier.testTag("save_bank_button")
             ) {
                 Text(if (initialBank == null) strings.createLabel else strings.updateLabel)

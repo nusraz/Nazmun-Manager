@@ -20,6 +20,7 @@ import com.example.ui.components.toggleCategorySelection
 import com.example.ui.screens.computeDashboardMonthlyStats
 import com.example.ui.screens.formatSearchNumericTokens
 import com.example.ui.screens.matchesModifySearch
+import com.example.ui.screens.stepMealHalf
 import com.example.util.AppConfig
 import com.example.util.AppLanguage
 import com.example.util.DateUtils
@@ -1456,6 +1457,82 @@ class ExampleUnitTest {
         assertFalse(overwritePlan.bankWrites.first { it.docId == remappedBankId }.isUpdate)
         assertTrue(overwritePlan.transactionWrites.first { it.docId == "tx_existing" }.isUpdate)
         assertFalse(overwritePlan.transactionWrites.first { it.docId == "tx_new" }.isUpdate)
+    }
+
+    @Test
+    fun stepMealHalf_decrementsCleanlyDownToZeroWithoutFloatDrift() {
+        var count = 1.0
+        count = stepMealHalf(count, -1)
+        assertEquals(0.5, count, 0.0001)
+        assertEquals("0.5", DateUtils.formatMealCount(count))
+
+        count = stepMealHalf(count, -1)
+        assertEquals(0.0, count, 0.0001)
+        assertEquals("0", DateUtils.formatMealCount(count))
+
+        // Clamps at 0.0 when minus clicked repeatedly
+        count = stepMealHalf(count, -1)
+        assertEquals(0.0, count, 0.0001)
+
+        // Increments cleanly back up
+        count = stepMealHalf(count, 1)
+        assertEquals(0.5, count, 0.0001)
+        count = stepMealHalf(count, 1)
+        assertEquals(1.0, count, 0.0001)
+    }
+
+    @Test
+    fun optimisticPatch_updatesSelectedBankCounterImmediatelyOnIncomeAndExpenseSave() {
+        val bkash = BankAccount(
+            id = "bkash_1",
+            name = "bKash",
+            accountType = BankAccountType.MFS.name,
+            openingBalance = 5000.0
+        )
+        val cash = BankAccount(
+            id = "cash_1",
+            name = "Cash",
+            accountType = BankAccountType.CASH.name,
+            openingBalance = 2000.0
+        )
+        val base = LedgerDataBundle(
+            banks = listOf(bkash, cash),
+            transactions = emptyList(),
+            meals = emptyList(),
+            bajar = emptyList()
+        )
+        assertEquals(5000.0, base.bankSummaries.first { it.bank.id == "bkash_1" }.currentBalance, 0.01)
+
+        val day = DateUtils.calendarToEpochDay(2026, 11, 1)
+        val expTx = FinanceTransaction(
+            id = "opt_exp_1",
+            type = TransactionType.EXPENSE.name,
+            amount = 450.0,
+            category = "Food",
+            bankId = "bkash_1",
+            bankName = "bKash",
+            dateEpochDay = day,
+            yearMonth = DateUtils.epochDayToYearMonth(day),
+            year = DateUtils.epochDayToYear(day)
+        )
+        val afterExpense = applyOptimisticLedgerPatch(base, OptimisticLedgerPatch(addedTxs = listOf(expTx)))
+        assertEquals(4550.0, afterExpense.bankSummaries.first { it.bank.id == "bkash_1" }.currentBalance, 0.01)
+        assertEquals(6550.0, afterExpense.totalBalanceAllBanks, 0.01)
+
+        val incTx = FinanceTransaction(
+            id = "opt_inc_1",
+            type = TransactionType.INCOME.name,
+            amount = 1000.0,
+            category = "Salary",
+            bankId = "bkash_1",
+            bankName = "bKash",
+            dateEpochDay = day,
+            yearMonth = DateUtils.epochDayToYearMonth(day),
+            year = DateUtils.epochDayToYear(day)
+        )
+        val afterIncome = applyOptimisticLedgerPatch(base, OptimisticLedgerPatch(addedTxs = listOf(expTx, incTx)))
+        assertEquals(5550.0, afterIncome.bankSummaries.first { it.bank.id == "bkash_1" }.currentBalance, 0.01)
+        assertEquals(7550.0, afterIncome.totalBalanceAllBanks, 0.01)
     }
 }
 

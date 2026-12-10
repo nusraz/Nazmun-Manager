@@ -1002,6 +1002,8 @@ private fun MigrationDialogHost(
     }
 }
 
+private enum class LedgerScreenPhase { LOADING, ERROR, SUCCESS }
+
 @Composable
 private fun LedgerContentHost(
     ledgerStateHolder: State<UiState<LedgerDataBundle>>,
@@ -1052,8 +1054,17 @@ private fun LedgerContentHost(
     onOpenMenu: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
-    when (val state = ledgerStateHolder.value) {
-        is UiState.Loading -> {
+    val phaseState = remember(ledgerStateHolder) {
+        derivedStateOf {
+            when (ledgerStateHolder.value) {
+                is UiState.Loading -> LedgerScreenPhase.LOADING
+                is UiState.Error -> LedgerScreenPhase.ERROR
+                is UiState.Success -> LedgerScreenPhase.SUCCESS
+            }
+        }
+    }
+    when (phaseState.value) {
+        LedgerScreenPhase.LOADING -> {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -1061,7 +1072,8 @@ private fun LedgerContentHost(
                 CircularProgressIndicator()
             }
         }
-        is UiState.Error -> {
+        LedgerScreenPhase.ERROR -> {
+            val errorMsg = (ledgerStateHolder.value as? UiState.Error)?.message ?: "Failed to load ledger data"
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1075,7 +1087,7 @@ private fun LedgerContentHost(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = state.message,
+                        text = errorMsg,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -1086,10 +1098,11 @@ private fun LedgerContentHost(
                 }
             }
         }
-        is UiState.Success -> {
+        LedgerScreenPhase.SUCCESS -> {
+            val emptyFallback = remember { LedgerDataBundle() }
             val bundleState = remember(ledgerStateHolder) {
                 derivedStateOf {
-                    (ledgerStateHolder.value as? UiState.Success)?.data ?: state.data
+                    (ledgerStateHolder.value as? UiState.Success)?.data ?: emptyFallback
                 }
             }
             KeepAliveTabHost(

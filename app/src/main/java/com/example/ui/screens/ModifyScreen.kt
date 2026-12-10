@@ -996,11 +996,12 @@ private fun ModifyFilterStrip(
 ) {
     val activeFilter = activeFilterState.value
     val filterScrollState = rememberScrollState()
+    val filterFling = rememberSilkyFlingBehavior()
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(filterScrollState, flingBehavior = silkyFling)
+            .horizontalScroll(filterScrollState, flingBehavior = filterFling)
     ) {
         ModifyFilter.entries.forEach { filter ->
             InstantChoiceChip(
@@ -1473,7 +1474,7 @@ private fun EditTransactionDialog(
         buttons = {
             TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
-            Button(
+            com.example.ui.components.InstantActionButton(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     val bank = bankSummaries.firstOrNull { it.bank.id == selectedBankId }?.bank
@@ -1484,7 +1485,10 @@ private fun EditTransactionDialog(
                         joinedCategory.isEmpty() -> err = "Please select at least one category."
                         else -> onSave(type, amt, joinedCategory, bank, note, epochDay)
                     }
-                }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                cornerRadiusDp = 999.dp,
             ) { Text(strings.updateLabel) }
         }
     )
@@ -1527,14 +1531,17 @@ private fun EditMealDialog(
         buttons = {
             TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
-            Button(
+            com.example.ui.components.InstantActionButton(
                 onClick = {
                     if (b + l + d <= 0.0) {
                         err = "Total meals must be greater than 0."
                     } else {
                         onSave(epochDay, b, l, d, note)
                     }
-                }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                cornerRadiusDp = 999.dp,
             ) { Text(strings.updateLabel) }
         }
     )
@@ -1602,7 +1609,7 @@ private fun EditBajarDialog(
         buttons = {
             TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
-            Button(
+            com.example.ui.components.InstantActionButton(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     val bank = bankSummaries.firstOrNull { it.bank.id == selectedBankId }?.bank
@@ -1612,7 +1619,10 @@ private fun EditBajarDialog(
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
                         else -> onSave(title.trim(), amt, bank, qty, epochDay)
                     }
-                }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                cornerRadiusDp = 999.dp,
             ) { Text(strings.updateLabel) }
         }
     )
@@ -1697,7 +1707,7 @@ private fun EditTransferDialog(
         buttons = {
             TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
             Spacer(modifier = Modifier.width(8.dp))
-            Button(
+            com.example.ui.components.InstantActionButton(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     val fromBank = bankSummaries.firstOrNull { it.bank.id == fromBankId }?.bank
@@ -1710,7 +1720,10 @@ private fun EditTransferDialog(
                         amt > 1_000_000_000.0 -> err = "Amount cannot exceed 1,000,000,000."
                         else -> onSave(fromBank, toBank, amt, note, epochDay)
                     }
-                }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                cornerRadiusDp = 999.dp,
             ) { Text(strings.updateLabel) }
         }
     )

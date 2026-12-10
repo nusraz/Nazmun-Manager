@@ -19,7 +19,9 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,9 +34,12 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.remember
@@ -56,14 +61,23 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.SemanticsModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.invalidateMeasurement
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -495,10 +509,152 @@ private fun DrawScope.drawAlignedAutoFitResult(
     )
 }
 
+private data class AutoFitTextElement(
+    val text: String,
+    val style: TextStyle,
+    val color: Color,
+    val minFontSize: TextUnit,
+    val textAlign: TextAlign,
+    val allowTwoLineWrap: Boolean,
+    val textMeasurer: TextMeasurer,
+    val layoutDirection: LayoutDirection,
+    val density: Density,
+) : ModifierNodeElement<AutoFitTextNode>() {
+    override fun create(): AutoFitTextNode = AutoFitTextNode(
+        displayText = text,
+        style = style,
+        color = color,
+        minFontSize = minFontSize,
+        textAlign = textAlign,
+        allowTwoLineWrap = allowTwoLineWrap,
+        textMeasurer = textMeasurer,
+        textLayoutDirection = layoutDirection,
+        textDensity = density,
+    )
+
+    override fun update(node: AutoFitTextNode) {
+        node.update(
+            text = text,
+            style = style,
+            color = color,
+            minFontSize = minFontSize,
+            textAlign = textAlign,
+            allowTwoLineWrap = allowTwoLineWrap,
+            textMeasurer = textMeasurer,
+            layoutDirection = layoutDirection,
+            density = density,
+        )
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "autoFitText"
+        properties["text"] = text
+    }
+}
+
+private class AutoFitTextNode(
+    private var displayText: String,
+    private var style: TextStyle,
+    private var color: Color,
+    private var minFontSize: TextUnit,
+    private var textAlign: TextAlign,
+    private var allowTwoLineWrap: Boolean,
+    private var textMeasurer: TextMeasurer,
+    private var textLayoutDirection: LayoutDirection,
+    private var textDensity: Density,
+) : Modifier.Node(), LayoutModifierNode, DrawModifierNode, SemanticsModifierNode {
+
+    private val cache = AutoFitLayoutCache()
+    private var lastDrawnResult: TextLayoutResult? = null
+
+    fun update(
+        text: String,
+        style: TextStyle,
+        color: Color,
+        minFontSize: TextUnit,
+        textAlign: TextAlign,
+        allowTwoLineWrap: Boolean,
+        textMeasurer: TextMeasurer,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ) {
+        val textChanged = this.displayText != text
+        val layoutChanged = textChanged ||
+            this.style != style ||
+            this.minFontSize != minFontSize ||
+            this.textAlign != textAlign ||
+            this.allowTwoLineWrap != allowTwoLineWrap ||
+            this.textMeasurer !== textMeasurer ||
+            this.textLayoutDirection != layoutDirection ||
+            this.textDensity != density
+        val drawChanged = layoutChanged || this.color != color
+
+        this.displayText = text
+        this.style = style
+        this.color = color
+        this.minFontSize = minFontSize
+        this.textAlign = textAlign
+        this.allowTwoLineWrap = allowTwoLineWrap
+        this.textMeasurer = textMeasurer
+        this.textLayoutDirection = layoutDirection
+        this.textDensity = density
+
+        if (textChanged) invalidateSemantics()
+        if (layoutChanged) invalidateMeasurement()
+        if (drawChanged) invalidateDraw()
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val res = measureAutoFitLayoutResult(
+            cache = cache,
+            textMeasurer = textMeasurer,
+            text = displayText,
+            style = style,
+            minFontSize = minFontSize,
+            textAlign = textAlign,
+            minWidthPx = constraints.minWidth,
+            maxWidthPx = constraints.maxWidth,
+            layoutDirection = textLayoutDirection,
+            density = textDensity,
+            allowTwoLineWrap = allowTwoLineWrap,
+        )
+        if (lastDrawnResult !== res) {
+            invalidateDraw()
+        }
+        val width = constraints.constrainWidth(res.size.width)
+        val height = constraints.constrainHeight(res.size.height)
+        val placeable = measurable.measure(Constraints.fixed(width, height))
+        return layout(width, height) {
+            placeable.place(0, 0)
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val res = cache.result
+        lastDrawnResult = res
+        if (res != null) {
+            drawAlignedAutoFitResult(
+                result = res,
+                color = color,
+                textAlign = textAlign,
+                layoutDirection = textLayoutDirection,
+            )
+        }
+        drawContent()
+    }
+
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        text = AnnotatedString(displayText)
+    }
+}
+
 /**
  * Single-line auto-fitting text for balance counters, KPI cards, and monetary amounts.
- * Uses single-pass [Layout] + [drawText] (zero subcomposition) so scrolling LazyColumns
- * and balance updates remain silky smooth without SubcomposeLayout overhead.
+ * Uses a single [Modifier.Node] implementing [LayoutModifierNode], [DrawModifierNode], and
+ * [SemanticsModifierNode] so text updates redraw immediately even when size stays constant.
  */
 @Composable
 fun AutoFitAmountText(
@@ -512,44 +668,27 @@ fun AutoFitAmountText(
     val textMeasurer = LocalAppTextMeasurer.current ?: rememberTextMeasurer()
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
-    val cache = remember { AutoFitLayoutCache() }
 
-    Layout(
-        modifier = modifier
-            .semantics { this.text = AnnotatedString(text) }
-            .drawBehind {
-                val res = cache.result ?: return@drawBehind
-                drawAlignedAutoFitResult(
-                    result = res,
-                    color = color,
-                    textAlign = textAlign,
-                    layoutDirection = layoutDirection
-                )
-            }
-    ) { _, constraints ->
-        val res = measureAutoFitLayoutResult(
-            cache = cache,
-            textMeasurer = textMeasurer,
-            text = text,
-            style = style,
-            minFontSize = minFontSize,
-            textAlign = textAlign,
-            minWidthPx = constraints.minWidth,
-            maxWidthPx = constraints.maxWidth,
-            layoutDirection = layoutDirection,
-            density = density,
-            allowTwoLineWrap = false
+    Spacer(
+        modifier = modifier.then(
+            AutoFitTextElement(
+                text = text,
+                style = style,
+                color = color,
+                minFontSize = minFontSize,
+                textAlign = textAlign,
+                allowTwoLineWrap = false,
+                textMeasurer = textMeasurer,
+                layoutDirection = layoutDirection,
+                density = density,
+            )
         )
-        val width = constraints.constrainWidth(res.size.width)
-        val height = constraints.constrainHeight(res.size.height)
-        layout(width, height) {}
-    }
+    )
 }
 
 /**
  * Label text that tries to fit cleanly on 1 line down to [minFontSize], and falls back to 2 wrapped
  * lines instead of truncating with an ellipsis on narrow screens or larger system font scales.
- * Uses single-pass [Layout] + [drawText] with zero subcomposition.
  */
 @Composable
 fun AutoFitLabelText(
@@ -563,37 +702,63 @@ fun AutoFitLabelText(
     val textMeasurer = LocalAppTextMeasurer.current ?: rememberTextMeasurer()
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
-    val cache = remember { AutoFitLayoutCache() }
 
-    Layout(
+    Spacer(
+        modifier = modifier.then(
+            AutoFitTextElement(
+                text = text,
+                style = style,
+                color = color,
+                minFontSize = minFontSize,
+                textAlign = textAlign,
+                allowTwoLineWrap = true,
+                textMeasurer = textMeasurer,
+                layoutDirection = layoutDirection,
+                density = density,
+            )
+        )
+    )
+}
+
+@Composable
+fun InstantActionButton(
+    onClick: () -> Unit,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    cornerRadiusDp: Dp = 14.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(cornerRadiusDp)
+    val effectiveBg = if (enabled) containerColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val effectiveContent = if (enabled) contentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .semantics { this.text = AnnotatedString(text) }
-            .drawBehind {
-                val res = cache.result ?: return@drawBehind
-                drawAlignedAutoFitResult(
-                    result = res,
-                    color = color,
-                    textAlign = textAlign,
-                    layoutDirection = layoutDirection
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .fastRoundedBg(effectiveBg, cornerRadiusDp)
+            .clickable(
+                interactionSource = null,
+                indication = InstantPressIndication,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(contentPadding)
+    ) {
+        CompositionLocalProvider(LocalContentColor provides effectiveContent) {
+            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = content
                 )
             }
-    ) { _, constraints ->
-        val res = measureAutoFitLayoutResult(
-            cache = cache,
-            textMeasurer = textMeasurer,
-            text = text,
-            style = style,
-            minFontSize = minFontSize,
-            textAlign = textAlign,
-            minWidthPx = constraints.minWidth,
-            maxWidthPx = constraints.maxWidth,
-            layoutDirection = layoutDirection,
-            density = density,
-            allowTwoLineWrap = true
-        )
-        val width = constraints.constrainWidth(res.size.width)
-        val height = constraints.constrainHeight(res.size.height)
-        layout(width, height) {}
+        }
     }
 }
 
@@ -751,20 +916,18 @@ fun InstantChoiceChip(
 }
 
 /**
- * Synchronous frame-locked drag handler with minimal micro-tremor suppression:
- * - Filters out tiny backward capacitive touch jitter (< 1.5.dp) without introducing drag lag.
- * - Applies 100% of finger movement on the exact frame (zero animation delay) while preserving
- *   smooth directional transitions.
+ * Zero-lag synchronous scroll connection. By default (`dragBlendAlpha = 1.0f`, `reversalDeadbandDp = 0f`),
+ * 100% of user drag deltas pass straight through without direction deadbands or pull-to-refresh friction.
  */
 @Composable
 fun rememberSmoothScrollConnection(
     state: ScrollableState,
     dragBlendAlpha: Float = 1.0f,
-    reversalDeadbandDp: Float = 1.5f,
+    reversalDeadbandDp: Float = 0f,
 ): NestedScrollConnection {
     val density = LocalDensity.current
     return remember(state, density, dragBlendAlpha, reversalDeadbandDp) {
-        val deadbandPx = with(density) { reversalDeadbandDp.dp.toPx() }
+        val deadbandPx = if (reversalDeadbandDp <= 0f) 0f else with(density) { reversalDeadbandDp.dp.toPx() }
         SmoothVerticalScrollController(
             state = state,
             dragBlendAlpha = dragBlendAlpha,
@@ -785,6 +948,9 @@ internal class SmoothVerticalScrollController(
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         if (source != NestedScrollSource.UserInput || available.y == 0f) {
+            return Offset.Zero
+        }
+        if (dragBlendAlpha >= 0.999f && reversalDeadbandPx <= 0.01f) {
             return Offset.Zero
         }
         val dy = available.y
@@ -809,7 +975,6 @@ internal class SmoothVerticalScrollController(
         } else {
             reversalAccumPx += dy
             if (abs(reversalAccumPx) < reversalDeadbandPx) {
-                // Absorb sub-pixel reverse micro-tremor without blocking real direction changes
                 return Offset(0f, dy)
             } else {
                 val overflow = reversalAccumPx
@@ -852,27 +1017,29 @@ internal class SmoothVerticalScrollController(
 }
 
 /**
- * Fast, responsive exponential fling decay with boosted flick velocity and high velocity ceiling
- * so scrolling across long ledgers and cards feels instant and effortless.
+ * Crisp, responsive fling decay that settles cleanly without holding `isScrollInProgress`
+ * open after the list visually stops, so taps on child buttons register immediately.
  */
 @Composable
 fun rememberSilkyFlingBehavior(
     smoothConnection: NestedScrollConnection? = null,
-    frictionMultiplier: Float = 0.65f,
-    velocityScale: Float = 1.25f,
+    frictionMultiplier: Float = 0.94f,
+    velocityScale: Float = 1.0f,
     maxVelocityDp: Float = 5200f,
 ): FlingBehavior {
     val density = LocalDensity.current
     val controller = smoothConnection as? SmoothVerticalScrollController
     return remember(density, controller, frictionMultiplier, velocityScale, maxVelocityDp) {
         val maxVelPx = with(density) { maxVelocityDp.dp.toPx() }
+        val velThresholdPx = with(density) { 28.dp.toPx() }.coerceAtLeast(12f)
         val decay = exponentialDecay<Float>(
             frictionMultiplier = frictionMultiplier,
-            absVelocityThreshold = 1.0f
+            absVelocityThreshold = velThresholdPx
         )
         SilkyFlingBehavior(
             flingDecay = decay,
             velocityScale = velocityScale,
+            velocityThresholdPx = velThresholdPx,
             maxVelocityPx = maxVelPx,
             smoothController = controller
         )
@@ -882,6 +1049,7 @@ fun rememberSilkyFlingBehavior(
 private class SilkyFlingBehavior(
     private val flingDecay: DecayAnimationSpec<Float>,
     private val velocityScale: Float,
+    private val velocityThresholdPx: Float,
     private val maxVelocityPx: Float,
     private val smoothController: SmoothVerticalScrollController?,
 ) : FlingBehavior {
@@ -897,7 +1065,7 @@ private class SilkyFlingBehavior(
         }
 
         var velocityLeft = effectiveVelocity
-        if (abs(effectiveVelocity) > 1f) {
+        if (abs(effectiveVelocity) > velocityThresholdPx) {
             var lastValue = 0f
             AnimationState(
                 initialValue = 0f,
@@ -914,7 +1082,9 @@ private class SilkyFlingBehavior(
                 val totalDelta = decayDelta + extraSlice
                 val consumed = scrollBy(totalDelta)
                 velocityLeft = this.velocity
-                if (abs(totalDelta - consumed) > 0.5f) {
+                val unconsumed = abs(totalDelta - consumed)
+                if (unconsumed > 0.05f || (abs(totalDelta) > 0.01f && abs(consumed) < 0.005f)) {
+                    velocityLeft = if (abs(consumed) < 0.005f) 0f else this.velocity
                     this.cancelAnimation()
                 }
             }
@@ -929,6 +1099,9 @@ private class SilkyFlingBehavior(
                 lastSettled = currentValue
                 scrollBy(delta)
             }
+            velocityLeft = 0f
+        } else {
+            velocityLeft = 0f
         }
         return velocityLeft
     }
